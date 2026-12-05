@@ -11,10 +11,145 @@ DEMO_PASSWORD = "Password123!"
 DEMO_PIN = "123456"
 
 
+async def ensure_demo_extras(db: AsyncIOMotorDatabase) -> dict:
+    """Idempotently ensure Phase 2-4 sample attendance, announcements, feedback, QR PINs, and badges."""
+    now = datetime.now(timezone.utc)
+    pin_hash = hash_secret(DEMO_PIN)
+
+    # Backfill default QR metadata on legacy records missing qr_pin_hash
+    await db.users.update_many(
+        {"qr_pin_hash": {"$exists": False}},
+        {
+            "$set": {
+                "qr_pin_hash": pin_hash,
+                "qr_version": 1,
+                "qr_grace_version": None,
+                "qr_grace_until": None,
+                "qr_rotated_at": now,
+            }
+        },
+    )
+
+    admin = await db.users.find_one({"email": "admin@sevaconnect.org"})
+    coord1 = await db.users.find_one({"email": "coord.north@sevaconnect.org"})
+    rohan = await db.users.find_one({"email": "rohan.gupta@example.org"})
+    vikram = await db.users.find_one({"email": "vikram.singh@example.org"})
+    lit_ev = await db.events.find_one({"title": {"$regex": "Weekend Literacy"}})
+    drill_ev = await db.events.find_one({"title": {"$regex": "Emergency Flood Preparedness Drill"}})
+
+    added_attendance = 0
+    if await db.attendance.count_documents({}) == 0 and drill_ev and rohan and vikram and coord1:
+        drill_shifts = await db.shifts.find({"event_id": drill_ev["_id"]}).sort("start_at", 1).to_list(length=2)
+        if len(drill_shifts) >= 2:
+            await db.attendance.insert_many(
+                [
+                    {
+                        "event_id": drill_ev["_id"],
+                        "shift_id": drill_shifts[0]["_id"],
+                        "volunteer_id": rohan["_id"],
+                        "check_in_at": now - timedelta(days=6),
+                        "check_out_at": now - timedelta(days=6) + timedelta(hours=3),
+                        "duration_hours": 3.0,
+                        "method": "admin_qr",
+                        "checked_in_by": coord1["_id"],
+                        "approval_status": "approved",
+                        "approved_by": coord1["_id"],
+                        "notes": "Flood drill participation verified",
+                        "created_at": now - timedelta(days=6),
+                    },
+                    {
+                        "event_id": drill_ev["_id"],
+                        "shift_id": drill_shifts[1]["_id"],
+                        "volunteer_id": vikram["_id"],
+                        "check_in_at": now - timedelta(days=6) + timedelta(hours=2),
+                        "check_out_at": now - timedelta(days=6) + timedelta(hours=4, minutes=30),
+                        "duration_hours": 2.5,
+                        "method": "self_qr",
+                        "checked_in_by": vikram["_id"],
+                        "approval_status": "pending",
+                        "approved_by": None,
+                        "notes": "Self check-in awaiting approval",
+                        "created_at": now - timedelta(days=6),
+                    },
+                ]
+            )
+            added_attendance = 2
+
+    added_announcements = 0
+    if await db.announcements.count_documents({}) == 0 and admin and coord1 and lit_ev:
+        await db.announcements.insert_many(
+            [
+                {
+                    "title": "Monsoon Relief Readiness Briefing",
+                    "body": "All approved volunteers in Delhi NCR and Mumbai are invited to update emergency contact details and test their offline QR card.",
+                    "scope": "global",
+                    "event_id": None,
+                    "target_role": "all",
+                    "pinned": True,
+                    "author_name": admin.get("full_name", "Meera Nair (NGO Director)"),
+                    "created_by": admin["_id"],
+                    "created_at": now - timedelta(days=1),
+                },
+                {
+                    "title": "Literacy Camp Supplies Ready",
+                    "body": "Teaching kits and STEM workbooks are packed at Gandhi Peace Centre. Please bring your QR ID.",
+                    "scope": "event",
+                    "event_id": lit_ev["_id"],
+                    "target_role": "volunteer",
+                    "pinned": False,
+                    "author_name": coord1.get("full_name", "Arjun Verma (North Coordinator)"),
+                    "created_by": coord1["_id"],
+                    "created_at": now - timedelta(hours=12),
+                },
+            ]
+        )
+        added_announcements = 2
+
+    added_feedback = 0
+    if await db.feedback.count_documents({}) == 0 and drill_ev and rohan:
+        await db.feedback.insert_one(
+            {
+                "event_id": drill_ev["_id"],
+                "volunteer_id": rohan["_id"],
+                "volunteer_name": rohan.get("full_name", "Rohan Gupta"),
+                "rating": 5,
+                "organization_rating": 5,
+                "safety_rating": 5,
+                "comment": "Well organized safety drill with clear briefing from coordinators.",
+                "anonymous": False,
+                "created_at": now - timedelta(days=5),
+            }
+        )
+        added_feedback = 1
+
+    from app.services.badge_service import evaluate_volunteer_badges
+
+    badges_awarded = 0
+    badge_emails = [
+        "priya.sharma@example.org",
+        "rohan.gupta@example.org",
+        "ananya.iyer@example.org",
+        "vikram.singh@example.org",
+        "neha.kapoor@example.org",
+    ]
+    top_vols = await db.users.find({"email": {"$in": badge_emails}}).to_list(length=10)
+    for v in top_vols:
+        awarded = await evaluate_volunteer_badges(db, v["_id"])
+        badges_awarded += len(awarded)
+
+    return {
+        "extras_attendance_added": added_attendance,
+        "extras_announcements_added": added_announcements,
+        "extras_feedback_added": added_feedback,
+        "extras_badges_awarded": badges_awarded,
+    }
+
+
 async def seed_database(db: AsyncIOMotorDatabase) -> dict:
     existing_admin = await db.users.find_one({"email": "admin@sevaconnect.org"})
     if existing_admin:
-        return {"status": "already_seeded"}
+        extras = await ensure_demo_extras(db)
+        return {"status": "already_seeded", **extras}
 
     now = datetime.now(timezone.utc)
     pw_hash = hash_secret(DEMO_PASSWORD)
@@ -392,86 +527,7 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
         }
     )
 
-    # Seed sample completed attendance records for Phase 2 visibility
-    await db.attendance.insert_many(
-        [
-            {
-                "event_id": event_ids[7],
-                "shift_id": shift_ids[7][0],
-                "volunteer_id": volunteer_ids[1],
-                "check_in_at": now - timedelta(days=6),
-                "check_out_at": now - timedelta(days=6) + timedelta(hours=3),
-                "duration_hours": 3.0,
-                "method": "admin_qr",
-                "checked_in_by": coord1_id,
-                "approval_status": "approved",
-                "approved_by": coord1_id,
-                "notes": "Flood drill participation verified",
-                "created_at": now - timedelta(days=6),
-            },
-            {
-                "event_id": event_ids[7],
-                "shift_id": shift_ids[7][1],
-                "volunteer_id": volunteer_ids[3],
-                "check_in_at": now - timedelta(days=6) + timedelta(hours=2),
-                "check_out_at": now - timedelta(days=6) + timedelta(hours=4, minutes=30),
-                "duration_hours": 2.5,
-                "method": "self_qr",
-                "checked_in_by": volunteer_ids[3],
-                "approval_status": "pending",
-                "approved_by": None,
-                "notes": "Self check-in awaiting approval",
-                "created_at": now - timedelta(days=6),
-            },
-        ]
-    )
-
-    # Seed Phase 4 announcements, feedback, and initial badges
-    await db.announcements.insert_many(
-        [
-            {
-                "title": "Monsoon Relief Readiness Briefing",
-                "body": "All approved volunteers in Delhi NCR and Mumbai are invited to update emergency contact details and test their offline QR card.",
-                "scope": "global",
-                "event_id": None,
-                "target_role": "all",
-                "pinned": True,
-                "author_name": "Meera Nair (NGO Director)",
-                "created_by": admin_id,
-                "created_at": now - timedelta(days=1),
-            },
-            {
-                "title": "Literacy Camp Supplies Ready",
-                "body": "Teaching kits and STEM workbooks are packed at Gandhi Peace Centre. Please bring your QR ID.",
-                "scope": "event",
-                "event_id": event_ids[0],
-                "target_role": "volunteer",
-                "pinned": False,
-                "author_name": "Arjun Verma (North Coordinator)",
-                "created_by": coord1_id,
-                "created_at": now - timedelta(hours=12),
-            },
-        ]
-    )
-
-    await db.feedback.insert_one(
-        {
-            "event_id": event_ids[7],
-            "volunteer_id": volunteer_ids[1],
-            "volunteer_name": "Rohan Gupta",
-            "rating": 5,
-            "organization_rating": 5,
-            "safety_rating": 5,
-            "comment": "Well organized safety drill with clear briefing from coordinators.",
-            "anonymous": False,
-            "created_at": now - timedelta(days=5),
-        }
-    )
-
-    from app.services.badge_service import evaluate_volunteer_badges
-
-    for vid in volunteer_ids[:5]:
-        await evaluate_volunteer_badges(db, vid)
+    extras = await ensure_demo_extras(db)
 
     return {
         "status": "seeded",
@@ -479,6 +535,7 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
         "coordinators": ["coord.north@sevaconnect.org", "coord.west@sevaconnect.org"],
         "volunteers_count": len(volunteer_ids),
         "events_count": len(event_ids),
+        **extras,
     }
 
 

@@ -36,7 +36,7 @@ interface LeaderboardRow {
 
 export function BadgesLeaderboardPage() {
   const { user } = useAuth();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isHi = i18n.language === "hi";
 
   const [me, setMe] = useState<GamificationMe | null>(null);
@@ -68,9 +68,9 @@ export function BadgesLeaderboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Badges, Milestones & NGO Leaderboard</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{t("pages.badgesTitle")}</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Verified service hours unlock digital impact badges and milestones across SevaConnect.
+          {t("pages.badgesSubtitle")}
         </p>
       </div>
 

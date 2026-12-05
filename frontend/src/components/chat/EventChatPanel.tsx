@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Lock, MessageSquare, RefreshCw, Send, Wifi, WifiOff } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
@@ -28,6 +29,7 @@ function buildWsUrl(eventId: string, ticket: string): string {
 
 export function EventChatPanel({ eventId }: { eventId: string }) {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [accessDenied, setAccessDenied] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
@@ -141,7 +143,7 @@ export function EventChatPanel({ eventId }: { eventId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-          <h2 className="text-lg font-bold">Event Team Chat</h2>
+          <h2 className="text-lg font-bold">{t("pages.teamChatTitle")}</h2>
         </div>
         {!accessDenied && (
           <div className="flex items-center gap-2">

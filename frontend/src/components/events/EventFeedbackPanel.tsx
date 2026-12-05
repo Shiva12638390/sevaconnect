@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Lock, Star } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
@@ -30,6 +31,7 @@ export function EventFeedbackPanel({
   canVolunteerRate: boolean;
 }) {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [summary, setSummary] = useState<FeedbackSummary | null>(null);
   const [rating, setRating] = useState(5);
   const [orgRating, setOrgRating] = useState(5);
@@ -87,7 +89,7 @@ export function EventFeedbackPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Star className="h-5 w-5 text-amber-500" />
-          <h2 className="text-lg font-bold">Event Feedback & Ratings</h2>
+          <h2 className="text-lg font-bold">{t("pages.feedbackTitle")}</h2>
         </div>
         {summary && summary.rating_count > 0 && (
           <div className="flex flex-wrap gap-2 text-xs">

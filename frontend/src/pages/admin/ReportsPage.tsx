@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Download, FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
@@ -6,6 +7,7 @@ import { EventItem } from "../../types";
 
 export function ReportsPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const isAdmin = user?.role === "admin";
   const [events, setEvents] = useState<EventItem[]>([]);
   const [selectedEventId, setSelectedEventId] = useState("");
@@ -36,21 +38,29 @@ export function ReportsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Reports, Branded PDFs &amp; Exports</h1>
-          <p className="text-xs text-slate-500">
-            Every PDF includes SevaConnect NGO branding, bilingual Hindi/English headers, date, and print-friendly layout.
+          <h1 className="text-2xl font-bold">{t("pages.reportsTitle")}</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t("pages.reportsSubtitle")}
           </p>
         </div>
         <button
           onClick={() => window.print()}
           className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
         >
-          <Printer className="h-4 w-4" /> Print Current View
+          <Printer className="h-4 w-4" /> {t("common.print")}
         </button>
       </div>
 
-      {msg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</div>}
-      {err && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{err}</div>}
+      {msg && (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+          {msg}
+        </div>
+      )}
+      {err && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+          {err}
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* Event-Specific PDFs & Exports */}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, Megaphone, Pin, Radio, Send } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { AnimatedCard, MotionButton } from "../../components/motion/MotionPrimitives";
@@ -32,6 +33,7 @@ interface EmergencyCalloutItem {
 
 export function CommunicationsPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const isAdmin = user?.role === "admin";
   const isStaff = user?.role === "admin" || user?.role === "coordinator";
 
@@ -199,9 +201,9 @@ export function CommunicationsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Communications & Emergency Dispatch</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{t("pages.communicationsTitle")}</h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            Scoped announcements, urgent nearby volunteer call-outs, and admin outreach.
+            {t("pages.communicationsSubtitle")}
           </p>
         </div>
 

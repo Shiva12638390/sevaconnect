@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, QrCode, RefreshCw, UploadCloud } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
@@ -32,6 +33,7 @@ interface ScanLogItem {
 
 export function ScannerPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [events, setEvents] = useState<EventItem[]>([]);
   const [selectedEventId, setSelectedEventId] = useState("");
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
@@ -151,9 +153,9 @@ export function ScannerPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">QR Attendance Scanner &amp; Event Check-In QR</h1>
-          <p className="text-xs text-slate-500">
-            Scan volunteer ID QR codes for automatic check-in/check-out or display the Event Self-Check-In QR.
+          <h1 className="text-2xl font-bold">{t("pages.scannerTitle")}</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t("pages.scannerSubtitle")}
           </p>
         </div>
         {queued.length > 0 && (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Download, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
@@ -17,6 +18,7 @@ interface QrIdResponse {
 
 export function MyQrCardPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [qrData, setQrData] = useState<QrIdResponse | null>(null);
   const [offlineCached, setOfflineCached] = useState(false);
   const [cachedAt, setCachedAt] = useState<string>("");
@@ -126,9 +128,9 @@ export function MyQrCardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">My Digital Volunteer ID & QR</h1>
-          <p className="text-xs text-slate-500">
-            Cached securely offline so you can display your signed QR even without internet at field sites.
+          <h1 className="text-2xl font-bold">{t("pages.qrTitle")}</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t("pages.qrSubtitle")}
           </p>
         </div>
         {offlineCached && (

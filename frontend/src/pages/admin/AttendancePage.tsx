@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Clock, Download, Printer } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { StatusBadge } from "../../components/shared/StatusBadge";
@@ -21,6 +22,7 @@ interface AttendanceItem {
 
 export function AttendancePage() {
   const { user, refreshUser } = useAuth();
+  const { t } = useTranslation();
   const isStaff = user?.role === "admin" || user?.role === "coordinator";
 
   const [items, setItems] = useState<AttendanceItem[]>([]);
@@ -107,8 +109,8 @@ export function AttendancePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{isStaff ? "Attendance & Hours Approval" : "My Service Hours & Attendance"}</h1>
-          <p className="text-xs text-slate-500">
+          <h1 className="text-2xl font-bold">{isStaff ? t("pages.attendanceStaffTitle") : t("pages.attendanceVolunteerTitle")}</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {isStaff
               ? "Review QR check-ins and manual hour submissions. Approved hours count toward volunteer records."
               : `Total Verified Hours: ${user?.total_verified_hours ?? 0} hrs`}
@@ -145,8 +147,16 @@ export function AttendancePage() {
         </div>
       </div>
 
-      {msg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</div>}
-      {err && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{err}</div>}
+      {msg && (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+          {msg}
+        </div>
+      )}
+      {err && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+          {err}
+        </div>
+      )}
 
       {!isStaff && (
         <form onSubmit={handleManualSubmit} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">

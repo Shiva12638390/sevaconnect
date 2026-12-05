@@ -72,6 +72,25 @@
     "approve": "Approve",
     "reject": "Reject",
     "suspend": "Suspend",
-    "all": "All"
+    "all": "All",
+    "print": "Print Current View"
+  },
+  "pages": {
+    "qrTitle": "My Digital Volunteer ID & QR",
+    "qrSubtitle": "Cached securely offline so you can display your signed QR even without internet at field sites.",
+    "attendanceVolunteerTitle": "My Service Hours & Attendance",
+    "attendanceStaffTitle": "Attendance & Hours Approval",
+    "scannerTitle": "QR Attendance Scanner & Event Check-In QR",
+    "scannerSubtitle": "Scan volunteer ID QR codes for automatic check-in/check-out or display the Event Self-Check-In QR.",
+    "reportsTitle": "Reports, Branded PDFs & Exports",
+    "reportsSubtitle": "Every PDF includes SevaConnect NGO branding, bilingual Hindi/English headers, date, and print-friendly layout.",
+    "communicationsTitle": "Communications & Emergency Dispatch",
+    "communicationsSubtitle": "Scoped announcements, urgent nearby volunteer call-outs, and admin outreach.",
+    "badgesTitle": "Badges, Milestones & NGO Leaderboard",
+    "badgesSubtitle": "Verified service hours unlock digital impact badges and milestones across SevaConnect.",
+    "analyticsTitle": "NGO Impact Analytics & Audit Log",
+    "analyticsSubtitle": "Real-time volunteer retention, cause breakdown, ratings summary, and immutable security audit events.",
+    "teamChatTitle": "Event Team Chat",
+    "feedbackTitle": "Event Feedback & Ratings"
   }
 }

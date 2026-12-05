@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Bar,
   BarChart,
@@ -15,6 +16,7 @@ import {
 import { Activity, BarChart3, ShieldAlert } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { AnimatedCard, AnimatedCounter } from "../../components/motion/MotionPrimitives";
+import { useTheme } from "../../contexts/ThemeContext";
 
 interface AnalyticsOverview {
   kpis: {
@@ -55,6 +57,18 @@ interface AuditLogItem {
 const CHART_COLORS = ["#0f766e", "#14b8a6", "#f59e0b", "#64748b", "#ef4444", "#0284c7"];
 
 export function AnalyticsAuditPage() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+  const tickColor = isDark ? "#cbd5e1" : "#475569";
+  const tooltipStyle = {
+    backgroundColor: isDark ? "#0f172a" : "#ffffff",
+    borderColor: isDark ? "#334155" : "#e2e8f0",
+    color: isDark ? "#f8fafc" : "#0f172a",
+    borderRadius: "12px",
+    fontSize: "12px"
+  };
+
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [actionFilter, setActionFilter] = useState("");
@@ -84,9 +98,9 @@ export function AnalyticsAuditPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">NGO Impact Analytics & Audit Log</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{t("pages.analyticsTitle")}</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Real-time volunteer retention, cause breakdown, ratings summary, and immutable security audit events.
+          {t("pages.analyticsSubtitle")}
         </p>
       </div>
 
@@ -140,11 +154,11 @@ export function AnalyticsAuditPage() {
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={overview.hours_by_cause}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.4} />
-                    <XAxis dataKey="cause" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#334155" : "#cbd5e1"} opacity={0.45} />
+                    <XAxis dataKey="cause" tick={{ fontSize: 11, fill: tickColor }} />
+                    <YAxis tick={{ fontSize: 11, fill: tickColor }} />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Legend wrapperStyle={{ fontSize: 11, color: tickColor }} />
                     <Bar dataKey="approved_slots" name="Approved Slots" fill="#0f766e" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="hours" name="Verified Hours" fill="#14b8a6" radius={[4, 4, 0, 0]} />
                   </BarChart>
@@ -174,8 +188,8 @@ export function AnalyticsAuditPage() {
                           <Cell key={entry.status} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Tooltip contentStyle={tooltipStyle} />
+                      <Legend wrapperStyle={{ fontSize: 11, color: tickColor }} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
