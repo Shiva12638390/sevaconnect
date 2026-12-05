@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import close_mongo_connection, connect_to_mongo
-from app.routers import applications, attendance, auth, events, notifications, qr, shifts, volunteers
+from app.routers import applications, attendance, auth, events, notifications, qr, reports, shifts, volunteers
 from app.services.scheduler_service import start_scheduler, stop_scheduler
 
 
@@ -37,7 +37,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        return {"status": "ok", "phase": 2}
+        return {"status": "ok", "phase": 3}
 
     app.include_router(auth.router)
     app.include_router(volunteers.router)
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(shifts.router)
     app.include_router(qr.router)
     app.include_router(attendance.router)
+    app.include_router(reports.router)
     app.include_router(notifications.router)
 
     return app

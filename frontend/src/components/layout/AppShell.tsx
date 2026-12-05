@@ -6,6 +6,7 @@ import {
   Calendar,
   ClipboardCheck,
   Compass,
+  FileBarChart2,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -102,6 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { to: "/admin/events", label: t("nav.adminEvents"), icon: ShieldCheck },
           { to: "/scanner", label: "QR Scanner", icon: ScanLine },
           { to: "/attendance", label: "Attendance", icon: ClipboardCheck },
+          { to: "/reports", label: "PDFs & Exports", icon: FileBarChart2 },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
           { to: "/profile", label: t("nav.profile"), icon: UserCheck }
@@ -112,6 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { to: "/coordinator/events", label: t("nav.adminEvents"), icon: ShieldCheck },
           { to: "/scanner", label: "QR Scanner", icon: ScanLine },
           { to: "/attendance", label: "Attendance", icon: ClipboardCheck },
+          { to: "/reports", label: "PDFs & Exports", icon: FileBarChart2 },
           { to: "/admin/volunteers", label: t("nav.adminVolunteers"), icon: Users },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },

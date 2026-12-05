@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
-import { apiFetch, ApiError } from "../../api/client";
+import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
@@ -187,6 +187,13 @@ export function MyQrCardPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Download className="h-3.5 w-3.5" /> Download QR PNG
+              </button>
+              <button
+                onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/id-card.pdf", "volunteer-id-card.pdf")}
+                disabled={offlineCached}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-700 px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50 dark:text-teal-300"
+              >
+                <Download className="h-3.5 w-3.5" /> Official ID Card PDF
               </button>
               <button
                 onClick={() => window.print()}

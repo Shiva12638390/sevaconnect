@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Clock } from "lucide-react";
-import { apiFetch, ApiError } from "../../api/client";
+import { Clock, Download, Printer } from "lucide-react";
+import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
 import { EventItem } from "../../types";
@@ -114,19 +114,35 @@ export function AttendancePage() {
               : `Total Verified Hours: ${user?.total_verified_hours ?? 0} hrs`}
           </p>
         </div>
-        {isStaff && (
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+        <div className="flex flex-wrap gap-2">
+          {!isStaff && (
+            <button
+              onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/hours.pdf", "my-service-hours.pdf")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white"
+            >
+              <Download className="h-3.5 w-3.5" /> Hours Record PDF
+            </button>
+          )}
+          <button
+            onClick={() => window.print()}
+            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold dark:border-slate-700"
           >
-            <option value="">All Statuses</option>
-            <option value="pending">Pending Approval</option>
-            <option value="approved">Approved</option>
-            <option value="adjusted">Adjusted</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        )}
+            <Printer className="h-3.5 w-3.5" /> Print
+          </button>
+          {isStaff && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+            >
+              <option value="">All Statuses</option>
+              <option value="pending">Pending Approval</option>
+              <option value="approved">Approved</option>
+              <option value="adjusted">Adjusted</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          )}
+        </div>
       </div>
 
       {msg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</div>}
@@ -189,7 +205,24 @@ export function AttendancePage() {
                   </div>
                 </td>
                 <td className="p-3 font-bold">{att.duration_hours} hrs</td>
-                <td className="p-3"><StatusBadge value={att.approval_status} /></td>
+                <td className="p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge value={att.approval_status} />
+                    {!isStaff && (att.approval_status === "approved" || att.approval_status === "adjusted") && (
+                      <button
+                        onClick={() =>
+                          downloadAuthenticatedFile(
+                            `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
+                            `certificate-${att.event_id}.pdf`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-teal-700 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300"
+                      >
+                        <Download className="h-3 w-3" /> Certificate PDF
+                      </button>
+                    )}
+                  </div>
+                </td>
                 {isStaff && (
                   <td className="p-3">
                     <div className="flex flex-wrap gap-1.5">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Calendar, Clock, MapPin } from "lucide-react";
-import { apiFetch, ApiError } from "../../api/client";
+import { Calendar, Clock, Download, MapPin, Printer } from "lucide-react";
+import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { getOfflineShifts, saveOfflineShifts } from "../../lib/offlineDb";
 import { ShiftItem } from "../../types";
@@ -53,13 +53,29 @@ export function MyShiftsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">
-          {user?.role === "volunteer" ? "My Shift Schedule" : "Event Shifts Calendar"}
-        </h1>
-        <p className="text-xs text-slate-500">
-          Automatic overlap conflict protection prevents double-booking across events.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">
+            {user?.role === "volunteer" ? "My Shift Schedule" : "Event Shifts Calendar"}
+          </h1>
+          <p className="text-xs text-slate-500">
+            Automatic overlap conflict protection prevents double-booking across events.
+          </p>
+        </div>
+        <div className="no-print flex gap-2">
+          <button
+            onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/schedule.pdf", "my-shift-schedule.pdf")}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white"
+          >
+            <Download className="h-3.5 w-3.5" /> Schedule PDF
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold dark:border-slate-700"
+          >
+            <Printer className="h-3.5 w-3.5" /> Print
+          </button>
+        </div>
       </div>
 
       {offlineFallback && (

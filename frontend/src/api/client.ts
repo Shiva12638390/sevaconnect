@@ -98,3 +98,30 @@ export async function fetchPrivateBlobUrl(path: string): Promise<string> {
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
+
+export async function downloadAuthenticatedFile(
+  path: string,
+  filename: string,
+  options: RequestInit = {}
+): Promise<void> {
+  const { accessToken } = getStoredTokens();
+  const headers = new Headers(options.headers || {});
+  if (!(options.body instanceof FormData) && options.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, err.detail || "Failed to download file");
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}

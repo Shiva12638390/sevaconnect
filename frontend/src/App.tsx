@@ -7,6 +7,7 @@ import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { AdminVolunteersPage } from "./pages/admin/AdminVolunteersPage";
 import { AttendancePage } from "./pages/admin/AttendancePage";
 import { ManageEventsPage } from "./pages/admin/ManageEventsPage";
+import { ReportsPage } from "./pages/admin/ReportsPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
@@ -88,6 +89,14 @@ export function App() {
                 element={
                   <ProtectedRoute roles={["admin", "coordinator"]}>
                     <ScannerPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/reports"
+                element={
+                  <ProtectedRoute roles={["admin", "coordinator"]}>
+                    <ReportsPage />
                   </ProtectedRoute>
                 }
               />

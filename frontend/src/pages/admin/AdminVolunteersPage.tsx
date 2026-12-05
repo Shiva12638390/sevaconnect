@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FileText, Search } from "lucide-react";
-import { apiFetch, ApiError, fetchPrivateBlobUrl } from "../../api/client";
+import { apiFetch, ApiError, downloadAuthenticatedFile, fetchPrivateBlobUrl } from "../../api/client";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
 import { User } from "../../types";
@@ -185,6 +185,12 @@ export function AdminVolunteersPage() {
                           <FileText className="h-3 w-3" /> ID Doc
                         </button>
                       )}
+                      <button
+                        onClick={() => downloadAuthenticatedFile(`/reports/admin/volunteers/${v.id}.pdf`, `profile-${v.id}.pdf`)}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        Profile PDF
+                      </button>
                       <button
                         onClick={async () => {
                           await apiFetch(`/qr/users/${v.id}/revoke`, { method: "POST" });
