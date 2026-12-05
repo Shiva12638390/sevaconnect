@@ -1,0 +1,69 @@
+{
+  "app": {
+    "name": "SevaConnect",
+    "tagline": "NGO Volunteer Platform"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "nearby": "Nearby Events",
+    "events": "Events",
+    "shifts": "My Shifts",
+    "profile": "Profile & ID",
+    "adminVolunteers": "Volunteers",
+    "adminEvents": "Manage Events",
+    "logout": "Sign Out"
+  },
+  "auth": {
+    "loginTitle": "Welcome back to SevaConnect",
+    "loginSubtitle": "Sign in to discover nearby NGO opportunities, manage shifts, and track your impact.",
+    "email": "Email Address",
+    "password": "Password",
+    "signIn": "Sign In",
+    "forgotPassword": "Forgot Password?",
+    "noAccount": "New volunteer?",
+    "registerCta": "Apply to Volunteer",
+    "registerTitle": "Volunteer Onboarding Registration",
+    "registerSubtitle": "Complete your profile so NGO staff can review and match you with nearby opportunities."
+  },
+  "dashboard": {
+    "pendingBanner": "Your onboarding application is pending Admin review. You can update your profile and upload your ID document meanwhile.",
+    "rejectedBanner": "Your onboarding status is currently marked as Rejected. Contact NGO staff for details.",
+    "eventsNearMe": "Events Near Me",
+    "myUpcomingShifts": "My Upcoming Shifts",
+    "myApplications": "My Applications",
+    "viewAllNearby": "Open Nearby Map",
+    "enablePush": "Enable Nearby Event Push Alerts",
+    "pushEnabled": "Push Alerts Enabled"
+  },
+  "nearby": {
+    "title": "Nearby Volunteer Opportunities",
+    "useGps": "Use My GPS",
+    "cityOrPin": "Or enter City / Pincode",
+    "radius": "Radius",
+    "cause": "Cause",
+    "skill": "Skill Needed",
+    "openSpotsOnly": "Open spots only",
+    "getDirections": "Get Directions",
+    "noEvents": "No matching events within this radius. Try expanding the distance filter.",
+    "spotsLeft": "spots left"
+  },
+  "events": {
+    "apply": "Apply to Volunteer",
+    "applied": "Applied",
+    "withdraw": "Withdraw",
+    "shiftsTitle": "Available Shifts",
+    "signUpShift": "Sign Up for Shift",
+    "leaveShift": "Leave Shift",
+    "shiftApprovedHint": "Shift sign-up is unlocked once your event application is approved.",
+    "suggestedVolunteers": "Auto-Suggested Volunteers"
+  },
+  "common": {
+    "loading": "Loading...",
+    "save": "Save Changes",
+    "cancel": "Cancel",
+    "approve": "Approve",
+    "reject": "Reject",
+    "suspend": "Suspend",
+    "all": "All"
+  }
+}

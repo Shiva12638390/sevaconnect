@@ -1,0 +1,304 @@
+import React, { useEffect, useState } from "react";
+import { Plus, Sparkles } from "lucide-react";
+import { apiFetch, ApiError } from "../../api/client";
+import { LocationPickerMap } from "../../components/map/LocationPickerMap";
+import { StatusBadge } from "../../components/shared/StatusBadge";
+import { useAuth } from "../../contexts/AuthContext";
+import { ApplicationItem, EventItem, ShiftItem, SuggestedVolunteer } from "../../types";
+
+export function ManageEventsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [apps, setApps] = useState<ApplicationItem[]>([]);
+  const [shifts, setShifts] = useState<ShiftItem[]>([]);
+  const [suggestions, setSuggestions] = useState<SuggestedVolunteer[]>([]);
+  const [showCreate, setShowCreate] = useState(false);
+
+  // Create Event Form
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [cause, setCause] = useState("Education");
+  const [city, setCity] = useState("New Delhi");
+  const [pincode, setPincode] = useState("110001");
+  const [address, setAddress] = useState("");
+  const [lat, setLat] = useState(28.6139);
+  const [lng, setLng] = useState(77.209);
+  const [needed, setNeeded] = useState(10);
+  const [skillsText, setSkillsText] = useState("teaching, counseling");
+  const [startAt, setStartAt] = useState(() => new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 16));
+  const [endAt, setEndAt] = useState(() => new Date(Date.now() + 86400000 * 3 + 14400000).toISOString().slice(0, 16));
+
+  // Create Shift Form
+  const [shiftTitle, setShiftTitle] = useState("");
+  const [shiftCap, setShiftCap] = useState(5);
+  const [shiftStart, setShiftStart] = useState("");
+  const [shiftEnd, setShiftEnd] = useState("");
+
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const loadEvents = async () => {
+    const query = isAdmin ? "/events" : "/events?assigned_only=true";
+    const res = await apiFetch<{ items: EventItem[] }>(query);
+    setEvents(res.items);
+    if (!selectedId && res.items.length > 0) {
+      setSelectedId(res.items[0].id);
+    }
+  };
+
+  const loadEventDetails = async (evId: string) => {
+    if (!evId) return;
+    try {
+      const [appRes, shRes, sugRes] = await Promise.all([
+        apiFetch<{ items: ApplicationItem[] }>(`/events/${evId}/applications`),
+        apiFetch<{ items: ShiftItem[] }>(`/events/${evId}/shifts`),
+        apiFetch<{ items: SuggestedVolunteer[] }>(`/events/${evId}/suggested-volunteers`)
+      ]);
+      setApps(appRes.items);
+      setShifts(shRes.items);
+      setSuggestions(sugRes.items);
+
+      const ev = events.find((e) => e.id === evId);
+      if (ev) {
+        setShiftStart(new Date(ev.start_at).toISOString().slice(0, 16));
+        setShiftEnd(new Date(ev.end_at).toISOString().slice(0, 16));
+      }
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Could not load event workspace.");
+    }
+  };
+
+  useEffect(() => {
+    loadEvents();
+  }, []);
+
+  useEffect(() => {
+    if (selectedId) loadEventDetails(selectedId);
+  }, [selectedId]);
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErr("");
+    try {
+      const created = await apiFetch<EventItem & { nearby_alerts_sent?: number }>("/events", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          description,
+          cause,
+          city,
+          pincode,
+          address,
+          lat,
+          lng,
+          volunteers_needed: Number(needed),
+          required_skills: skillsText.split(",").map((s) => s.trim()).filter(Boolean),
+          start_at: new Date(startAt).toISOString(),
+          end_at: new Date(endAt).toISOString()
+        })
+      });
+      setShowCreate(false);
+      setTitle("");
+      setDescription("");
+      setMsg(`Event created! Sent nearby alerts to ${created.nearby_alerts_sent ?? 0} volunteer(s).`);
+      await loadEvents();
+      setSelectedId(created.id);
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Event creation failed.");
+    }
+  };
+
+  const handleReviewApp = async (appId: string, status: "approved" | "rejected") => {
+    setErr("");
+    try {
+      await apiFetch(`/applications/${appId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status })
+      });
+      await loadEvents();
+      await loadEventDetails(selectedId);
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to review application.");
+    }
+  };
+
+  const handleCreateShift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId) return;
+    setErr("");
+    try {
+      await apiFetch(`/events/${selectedId}/shifts`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: shiftTitle,
+          capacity: Number(shiftCap),
+          start_at: new Date(shiftStart).toISOString(),
+          end_at: new Date(shiftEnd).toISOString()
+        })
+      });
+      setShiftTitle("");
+      loadEventDetails(selectedId);
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to create shift.");
+    }
+  };
+
+  const selectedEvent = events.find((e) => e.id === selectedId);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Events, Applications & Matching</h1>
+          <p className="text-xs text-slate-500">
+            Manage shifts, review volunteer applications atomically, and inspect auto-suggested volunteer matches.
+          </p>
+        </div>
+        {isAdmin && (
+          <button
+            onClick={() => setShowCreate((s) => !s)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+          >
+            <Plus className="h-4 w-4" /> Create Event
+          </button>
+        )}
+      </div>
+
+      {msg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</div>}
+      {err && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{err}</div>}
+
+      {showCreate && isAdmin && (
+        <form onSubmit={handleCreateEvent} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-base font-bold">New NGO Opportunity (Click Map to Drop Pin)</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Event Title" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            <input required value={cause} onChange={(e) => setCause(e.target.value)} placeholder="Cause (e.g. Education)" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            <input required value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Venue Address" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            <div className="grid grid-cols-2 gap-2">
+              <input required value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+              <input value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            </div>
+            <input type="datetime-local" required value={startAt} onChange={(e) => setStartAt(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            <input type="datetime-local" required value={endAt} onChange={(e) => setEndAt(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            <input type="number" min={1} required value={needed} onChange={(e) => setNeeded(Number(e.target.value))} placeholder="Volunteers Needed" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+            <input value={skillsText} onChange={(e) => setSkillsText(e.target.value)} placeholder="Required skills (comma-separated)" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+          </div>
+          <textarea required value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Event description..." className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+          <div className="text-xs text-slate-500">Pin Coordinates: {lat}, {lng}</div>
+          <LocationPickerMap lat={lat} lng={lng} onChange={(la, ln) => { setLat(la); setLng(ln); }} />
+          <div className="flex gap-2">
+            <button type="submit" className="rounded-xl bg-teal-700 px-5 py-2 text-xs font-semibold text-white">
+              Publish Event & Notify Nearby Volunteers
+            </button>
+            <button type="button" onClick={() => setShowCreate(false)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {events.map((ev) => (
+          <button
+            key={ev.id}
+            onClick={() => setSelectedId(ev.id)}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              selectedId === ev.id
+                ? "bg-teal-700 text-white"
+                : "border border-slate-200 bg-white hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900"
+            }`}
+          >
+            {ev.title} ({ev.approved_count}/{ev.volunteers_needed})
+          </button>
+        ))}
+      </div>
+
+      {selectedEvent && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Applications Review */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-bold">Applications ({selectedEvent.approved_count}/{selectedEvent.volunteers_needed})</h2>
+              <StatusBadge value={selectedEvent.status} />
+            </div>
+            {apps.length === 0 ? (
+              <p className="text-xs text-slate-500">No applications yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {apps.map((app) => (
+                  <div key={app.id} className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                    <div>
+                      <div className="font-semibold">{app.volunteer?.full_name || app.volunteer_id}</div>
+                      <div className="text-slate-500">{app.volunteer?.city} • {app.volunteer?.skills.join(", ")}</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={app.status} />
+                      {app.status === "pending" && (
+                        <>
+                          <button onClick={() => handleReviewApp(app.id, "approved")} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white">Approve</button>
+                          <button onClick={() => handleReviewApp(app.id, "rejected")} className="rounded-lg bg-rose-600 px-2.5 py-1 font-semibold text-white">Reject</button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Shift Manager */}
+            <h3 className="mt-6 mb-2 text-sm font-bold">Event Shifts ({shifts.length})</h3>
+            <div className="space-y-2">
+              {shifts.map((sh) => (
+                <div key={sh.id} className="flex justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+                  <span>{sh.title}</span>
+                  <span className="font-medium">{sh.assigned_count}/{sh.capacity}</span>
+                </div>
+              ))}
+            </div>
+            <form onSubmit={handleCreateShift} className="mt-3 grid gap-2 sm:grid-cols-4">
+              <input required value={shiftTitle} onChange={(e) => setShiftTitle(e.target.value)} placeholder="New Shift Title" className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950" />
+              <input type="number" min={1} required value={shiftCap} onChange={(e) => setShiftCap(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950" />
+              <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white">Add Shift</button>
+            </form>
+          </section>
+
+          {/* Auto-Suggested Volunteer Matching */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
+              <Sparkles className="h-4 w-4 text-teal-600" />
+              Auto-Suggested Volunteers
+            </h2>
+            <div className="space-y-2.5">
+              {suggestions.map((s) => (
+                <div key={s.volunteer_id} className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <div className="font-semibold">{s.full_name}</div>
+                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 font-bold text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">
+                      {s.match_score}% match
+                    </span>
+                  </div>
+                  <div className="mt-1 text-slate-500">
+                    {s.city} • {s.distance_km !== null ? `${s.distance_km} km away` : "Distance N/A"} •{" "}
+                    {s.availability_match ? "Availability matches" : "Check availability"}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {s.matched_skills.map((mk) => (
+                      <span key={mk} className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                        ✓ {mk}
+                      </span>
+                    ))}
+                    {s.application_status && <StatusBadge value={s.application_status} />}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,100 @@
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
+
+const ACCESS_KEY = "sevaconnect_access_token";
+const REFRESH_KEY = "sevaconnect_refresh_token";
+
+export function getStoredTokens() {
+  return {
+    accessToken: localStorage.getItem(ACCESS_KEY),
+    refreshToken: localStorage.getItem(REFRESH_KEY)
+  };
+}
+
+export function setStoredTokens(accessToken: string, refreshToken: string) {
+  localStorage.setItem(ACCESS_KEY, accessToken);
+  localStorage.setItem(REFRESH_KEY, refreshToken);
+}
+
+export function clearStoredTokens() {
+  localStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(REFRESH_KEY);
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  const { refreshToken } = getStoredTokens();
+  if (!refreshToken) return null;
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken })
+    });
+    if (!res.ok) {
+      clearStoredTokens();
+      return null;
+    }
+    const data = await res.json();
+    setStoredTokens(data.access_token, data.refresh_token);
+    return data.access_token;
+  } catch {
+    return null;
+  }
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  retryOn401 = true
+): Promise<T> {
+  const { accessToken } = getStoredTokens();
+  const headers = new Headers(options.headers || {});
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (accessToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+
+  if (res.status === 401 && retryOn401) {
+    const nextToken = await refreshAccessToken();
+    if (nextToken) {
+      headers.set("Authorization", `Bearer ${nextToken}`);
+      const retryRes = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      if (!retryRes.ok) {
+        const errData = await retryRes.json().catch(() => ({}));
+        throw new ApiError(retryRes.status, errData.detail || retryRes.statusText);
+      }
+      return retryRes.json();
+    }
+  }
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, errData.detail || res.statusText);
+  }
+
+  return res.json();
+}
+
+export async function fetchPrivateBlobUrl(path: string): Promise<string> {
+  const { accessToken } = getStoredTokens();
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, err.detail || "Unable to fetch file");
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
