@@ -97,7 +97,6 @@ async def register_volunteer(
     doc = {
         "email": email_norm,
         "password_hash": hash_secret(payload.password),
-        "google_sub": None,
         "role": "volunteer",
         "status": "pending",
         "background_check_status": "pending",

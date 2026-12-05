@@ -24,7 +24,6 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
     admin_doc = {
         "email": "admin@sevaconnect.org",
         "password_hash": pw_hash,
-        "google_sub": None,
         "role": "admin",
         "status": "approved",
         "background_check_status": "cleared",
@@ -116,7 +115,6 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
         doc = {
             "email": email,
             "password_hash": pw_hash,
-            "google_sub": None,
             "role": "volunteer",
             "status": v_status,
             "background_check_status": bg_status,
