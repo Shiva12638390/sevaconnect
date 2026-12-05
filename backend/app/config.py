@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "noreply@sevaconnect.org"
 
+    SMS_WEBHOOK_URL: str = ""
+
     VAPID_PUBLIC_KEY: str = ""
     VAPID_PRIVATE_KEY: str = ""
     VAPID_SUBJECT: str = "mailto:admin@sevaconnect.org"

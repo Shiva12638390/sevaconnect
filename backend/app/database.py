@@ -98,3 +98,17 @@ async def init_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.audit_logs.create_index([("resource_type", ASCENDING), ("resource_id", ASCENDING)])
     await db.message_outbox.create_index([("created_at", DESCENDING)])
     await db.message_outbox.create_index([("channel", ASCENDING), ("delivery_status", ASCENDING)])
+
+    # Phase 4: reminder_deliveries, announcements, ws_tickets, event_messages, emergency_callouts, feedback
+    await db.reminder_deliveries.create_index(
+        [("shift_id", ASCENDING), ("volunteer_id", ASCENDING), ("reminder_type", ASCENDING), ("channel", ASCENDING)],
+        unique=True,
+    )
+    await db.reminder_deliveries.create_index([("status", ASCENDING), ("next_retry_at", ASCENDING)])
+    await db.announcements.create_index([("scope", ASCENDING), ("event_id", ASCENDING), ("created_at", DESCENDING)])
+    await db.ws_tickets.create_index([("ticket_hash", ASCENDING)], unique=True)
+    await db.ws_tickets.create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+    await db.event_messages.create_index([("event_id", ASCENDING), ("created_at", DESCENDING)])
+    await db.emergency_callouts.create_index([("location", GEOSPHERE)])
+    await db.emergency_callouts.create_index([("created_at", DESCENDING)])
+    await db.feedback.create_index([("event_id", ASCENDING), ("volunteer_id", ASCENDING)], unique=True)

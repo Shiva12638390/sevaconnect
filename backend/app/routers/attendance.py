@@ -19,6 +19,7 @@ from app.models.schemas import (
     serialize_attendance,
 )
 from app.services.audit_service import log_audit
+from app.services.badge_service import evaluate_volunteer_badges
 from app.services.notification_service import create_notification
 from app.services.rate_limit_service import get_client_ip
 from app.services.security import utcnow
@@ -217,6 +218,9 @@ async def approve_attendance(
     )
 
     total_hours, _ = await recompute_volunteer_verified_totals(db, att_doc["volunteer_id"])
+    new_badges = []
+    if payload.approval_status in ("approved", "adjusted"):
+        new_badges = await evaluate_volunteer_badges(db, att_doc["volunteer_id"])
 
     await create_notification(
         db,
@@ -236,4 +240,6 @@ async def approve_attendance(
         details={"hours": new_hours, "volunteer_id": oid_str(att_doc["volunteer_id"])},
         ip_address=get_client_ip(request),
     )
-    return serialize_attendance(updated)
+    out = serialize_attendance(updated)
+    out["new_badges"] = new_badges
+    return out

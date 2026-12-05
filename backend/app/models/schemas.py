@@ -251,6 +251,52 @@ class AttendanceApprovalRequest(BaseModel):
     notes: str = Field(default="", max_length=500)
 
 
+# ---------------- Phase 4 Schemas ----------------
+class AnnouncementCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    body: str = Field(min_length=5, max_length=4000)
+    scope: Literal["global", "event"] = "global"
+    event_id: str | None = None
+    target_role: Literal["all", "volunteer", "coordinator"] = "all"
+    pinned: bool = False
+
+
+class EventMessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class BulkCommunicationRequest(BaseModel):
+    subject: str = Field(min_length=3, max_length=160)
+    body: str = Field(min_length=5, max_length=5000)
+    channels: list[Literal["email", "sms", "in_app"]] = Field(default_factory=lambda: ["email", "in_app"])
+    role: UserRole | None = "volunteer"
+    status_filter: UserStatus | None = "approved"
+    city: str | None = None
+    skill: str | None = None
+    event_id: str | None = None
+
+
+class EmergencyCalloutCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    message: str = Field(min_length=5, max_length=2000)
+    urgency: Literal["high", "critical"] = "critical"
+    city: str | None = None
+    pincode: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    radius_km: float = Field(default=25.0, ge=1.0, le=100.0)
+    required_skills: list[str] = Field(default_factory=list)
+    event_id: str | None = None
+
+
+class FeedbackCreate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    organization_rating: int = Field(ge=1, le=5)
+    safety_rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=2000)
+    anonymous: bool = False
+
+
 # ---------------- Document Serializers ----------------
 def serialize_user(doc: dict, *, include_private_doc_meta: bool = True) -> dict:
     coords = (doc.get("location") or {}).get("coordinates")

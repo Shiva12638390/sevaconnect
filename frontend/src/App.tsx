@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { AdminVolunteersPage } from "./pages/admin/AdminVolunteersPage";
+import { AnalyticsAuditPage } from "./pages/admin/AnalyticsAuditPage";
 import { AttendancePage } from "./pages/admin/AttendancePage";
 import { ManageEventsPage } from "./pages/admin/ManageEventsPage";
 import { ReportsPage } from "./pages/admin/ReportsPage";
@@ -16,6 +17,8 @@ import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { CoordinatorDashboardPage } from "./pages/coordinator/CoordinatorDashboardPage";
 import { ScannerPage } from "./pages/coordinator/ScannerPage";
 import { LandingPage } from "./pages/public/LandingPage";
+import { CommunicationsPage } from "./pages/shared/CommunicationsPage";
+import { BadgesLeaderboardPage } from "./pages/volunteer/BadgesLeaderboardPage";
 import { EventDetailPage } from "./pages/volunteer/EventDetailPage";
 import { EventsPage } from "./pages/volunteer/EventsPage";
 import { MyQrCardPage } from "./pages/volunteer/MyQrCardPage";
@@ -99,6 +102,30 @@ function AnimatedRoutes() {
                 element={
                   <ProtectedRoute roles={["admin", "coordinator"]}>
                     <ReportsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/communications"
+                element={
+                  <ProtectedRoute>
+                    <CommunicationsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/badges"
+                element={
+                  <ProtectedRoute>
+                    <BadgesLeaderboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/analytics"
+                element={
+                  <ProtectedRoute roles={["admin"]}>
+                    <AnalyticsAuditPage />
                   </ProtectedRoute>
                 }
               />

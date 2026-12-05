@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { AlertTriangle, Calendar, MapPin, Navigation } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
+import { EventChatPanel } from "../../components/chat/EventChatPanel";
+import { EventFeedbackPanel } from "../../components/events/EventFeedbackPanel";
 import { buildDirectionsUrl, NearbyMap } from "../../components/map/NearbyMap";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
@@ -230,6 +232,13 @@ export function EventDetailPage() {
           heightClass="h-64"
         />
       )}
+
+      <EventFeedbackPanel
+        eventId={event.id}
+        canVolunteerRate={user?.role === "volunteer" && (myApp?.status === "approved" || event.status === "completed")}
+      />
+
+      <EventChatPanel eventId={event.id} />
     </div>
   );
 }

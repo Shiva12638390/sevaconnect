@@ -426,6 +426,53 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
         ]
     )
 
+    # Seed Phase 4 announcements, feedback, and initial badges
+    await db.announcements.insert_many(
+        [
+            {
+                "title": "Monsoon Relief Readiness Briefing",
+                "body": "All approved volunteers in Delhi NCR and Mumbai are invited to update emergency contact details and test their offline QR card.",
+                "scope": "global",
+                "event_id": None,
+                "target_role": "all",
+                "pinned": True,
+                "author_name": "Meera Nair (NGO Director)",
+                "created_by": admin_id,
+                "created_at": now - timedelta(days=1),
+            },
+            {
+                "title": "Literacy Camp Supplies Ready",
+                "body": "Teaching kits and STEM workbooks are packed at Gandhi Peace Centre. Please bring your QR ID.",
+                "scope": "event",
+                "event_id": event_ids[0],
+                "target_role": "volunteer",
+                "pinned": False,
+                "author_name": "Arjun Verma (North Coordinator)",
+                "created_by": coord1_id,
+                "created_at": now - timedelta(hours=12),
+            },
+        ]
+    )
+
+    await db.feedback.insert_one(
+        {
+            "event_id": event_ids[7],
+            "volunteer_id": volunteer_ids[1],
+            "volunteer_name": "Rohan Gupta",
+            "rating": 5,
+            "organization_rating": 5,
+            "safety_rating": 5,
+            "comment": "Well organized safety drill with clear briefing from coordinators.",
+            "anonymous": False,
+            "created_at": now - timedelta(days=5),
+        }
+    )
+
+    from app.services.badge_service import evaluate_volunteer_badges
+
+    for vid in volunteer_ids[:5]:
+        await evaluate_volunteer_badges(db, vid)
+
     return {
         "status": "seeded",
         "admin_email": "admin@sevaconnect.org",

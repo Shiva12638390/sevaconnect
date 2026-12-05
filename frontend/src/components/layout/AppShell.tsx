@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
+  Award,
+  BarChart3,
   Bell,
   Calendar,
   ClipboardCheck,
@@ -10,7 +12,9 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Megaphone,
   Moon,
+  PieChart,
   QrCode,
   ScanLine,
   ShieldCheck,
@@ -101,9 +105,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { to: "/admin", label: t("nav.dashboard"), icon: LayoutDashboard },
           { to: "/admin/volunteers", label: t("nav.adminVolunteers"), icon: Users },
           { to: "/admin/events", label: t("nav.adminEvents"), icon: ShieldCheck },
-          { to: "/scanner", label: "QR Scanner", icon: ScanLine },
-          { to: "/attendance", label: "Attendance", icon: ClipboardCheck },
-          { to: "/reports", label: "PDFs & Exports", icon: FileBarChart2 },
+          { to: "/scanner", label: t("nav.scanner"), icon: ScanLine },
+          { to: "/attendance", label: t("nav.attendance"), icon: ClipboardCheck },
+          { to: "/reports", label: t("nav.reports"), icon: FileBarChart2 },
+          { to: "/analytics", label: t("nav.analytics"), icon: PieChart },
+          { to: "/communications", label: t("nav.communications"), icon: Megaphone },
+          { to: "/badges", label: t("nav.badges"), icon: Award },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
           { to: "/profile", label: t("nav.profile"), icon: UserCheck }
@@ -112,9 +119,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? [
           { to: "/coordinator", label: t("nav.dashboard"), icon: LayoutDashboard },
           { to: "/coordinator/events", label: t("nav.adminEvents"), icon: ShieldCheck },
-          { to: "/scanner", label: "QR Scanner", icon: ScanLine },
-          { to: "/attendance", label: "Attendance", icon: ClipboardCheck },
-          { to: "/reports", label: "PDFs & Exports", icon: FileBarChart2 },
+          { to: "/scanner", label: t("nav.scanner"), icon: ScanLine },
+          { to: "/attendance", label: t("nav.attendance"), icon: ClipboardCheck },
+          { to: "/reports", label: t("nav.reports"), icon: FileBarChart2 },
+          { to: "/communications", label: t("nav.communications"), icon: Megaphone },
+          { to: "/badges", label: t("nav.badges"), icon: Award },
           { to: "/admin/volunteers", label: t("nav.adminVolunteers"), icon: Users },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
@@ -122,8 +131,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ]
       : [
           { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard },
-          { to: "/my-qr", label: "My QR & ID", icon: QrCode },
-          { to: "/attendance", label: "My Hours", icon: ClipboardCheck },
+          { to: "/my-qr", label: t("nav.qrCard"), icon: QrCode },
+          { to: "/attendance", label: t("nav.myHours"), icon: BarChart3 },
+          { to: "/communications", label: t("nav.communications"), icon: Megaphone },
+          { to: "/badges", label: t("nav.badges"), icon: Award },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
           { to: "/events", label: t("nav.events"), icon: Compass },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
@@ -302,6 +313,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <main className="min-w-0 flex-1">
+          {user && (
+            <div className="no-print mb-4 flex gap-1.5 overflow-x-auto pb-1 md:hidden">
+              {navItems.map((item) => (
+                <NavLink
+                  key={`pill-${item.to}`}
+                  to={item.to}
+                  end
+                  className={({ isActive }) =>
+                    `shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
+                      isActive
+                        ? "bg-teal-700 text-white"
+                        : "border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    }`
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+              <button
+                onClick={handleLogout}
+                className="shrink-0 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                {t("nav.logout")}
+              </button>
+            </div>
+          )}
           {user?.role === "volunteer" && user.status === "pending" && (
             <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
               {t("dashboard.pendingBanner")}

@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from bson import ObjectId
+import httpx
 from motor.motor_asyncio import AsyncIOMotorDatabase
 import aiosmtplib
 from pywebpush import WebPushException, webpush
@@ -96,6 +97,63 @@ async def dispatch_email(
             "channel": "email",
             "recipient": recipient,
             "subject": subject,
+            "body": body,
+            "delivery_status": "simulated",
+            "error": None,
+            "created_at": _utcnow(),
+        }
+    )
+    return True
+
+
+async def dispatch_sms(
+    db: AsyncIOMotorDatabase,
+    *,
+    recipient_phone: str,
+    body: str,
+) -> bool:
+    settings = get_settings()
+    if not recipient_phone:
+        return False
+    if settings.SMS_WEBHOOK_URL:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    settings.SMS_WEBHOOK_URL,
+                    json={"to": recipient_phone, "body": body},
+                )
+                resp.raise_for_status()
+            await db.message_outbox.insert_one(
+                {
+                    "channel": "sms",
+                    "recipient": recipient_phone,
+                    "subject": "SMS Dispatch",
+                    "body": body,
+                    "delivery_status": "sent",
+                    "error": None,
+                    "created_at": _utcnow(),
+                }
+            )
+            return True
+        except Exception as exc:
+            await db.message_outbox.insert_one(
+                {
+                    "channel": "sms",
+                    "recipient": recipient_phone,
+                    "subject": "SMS Dispatch",
+                    "body": body,
+                    "delivery_status": "failed",
+                    "error": str(exc)[:300],
+                    "created_at": _utcnow(),
+                }
+            )
+            return False
+
+    await db.message_outbox.insert_one(
+        {
+            "channel": "sms",
+            "recipient": recipient_phone,
+            "subject": "SMS Dispatch",
             "body": body,
             "delivery_status": "simulated",
             "error": None,
