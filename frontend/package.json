@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "framer-motion": "^11.11.17",
     "html5-qrcode": "^2.3.8",
     "idb": "^8.0.0",
     "i18next": "^23.16.4",

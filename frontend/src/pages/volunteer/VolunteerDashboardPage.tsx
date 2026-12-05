@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { BellRing, Calendar, Clock, MapPin, Navigation, QrCode } from "lucide-react";
 import { apiFetch } from "../../api/client";
 import { buildDirectionsUrl } from "../../components/map/NearbyMap";
+import { AnimatedCard, AnimatedCounter, MotionButton } from "../../components/motion/MotionPrimitives";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
 import { subscribeToNearbyPush } from "../../lib/push";
@@ -66,7 +67,7 @@ export function VolunteerDashboardPage() {
           >
             <QrCode className="h-4 w-4" /> My QR / ID Card
           </Link>
-          <button
+          <MotionButton
             onClick={handleEnablePush}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
               pushSubscribed
@@ -76,7 +77,7 @@ export function VolunteerDashboardPage() {
           >
             <BellRing className="h-4 w-4" />
             {pushSubscribed ? t("dashboard.pushEnabled") : t("dashboard.enablePush")}
-          </button>
+          </MotionButton>
         </div>
       </div>
 
@@ -87,22 +88,24 @@ export function VolunteerDashboardPage() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <AnimatedCard className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs text-slate-500">Verified Hours</div>
           <div className="mt-1 text-2xl font-bold text-teal-700 dark:text-teal-400">
-            {user?.total_verified_hours ?? 0} hrs
+            <AnimatedCounter value={user?.total_verified_hours ?? 0} decimals={1} suffix=" hrs" />
           </div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        </AnimatedCard>
+        <AnimatedCard delay={0.05} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs text-slate-500">Upcoming Shifts</div>
-          <div className="mt-1 text-2xl font-bold">{shifts.length}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mt-1 text-2xl font-bold">
+            <AnimatedCounter value={shifts.length} />
+          </div>
+        </AnimatedCard>
+        <AnimatedCard delay={0.1} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs text-slate-500">Background Check</div>
           <div className="mt-2">
             <StatusBadge value={user?.background_check_status || "pending"} />
           </div>
-        </div>
+        </AnimatedCard>
       </div>
 
       {/* Events Near Me Widget */}

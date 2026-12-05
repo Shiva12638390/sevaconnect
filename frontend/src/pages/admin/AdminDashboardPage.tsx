@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Calendar, CheckCircle2, Mail, Users } from "lucide-react";
 import { apiFetch } from "../../api/client";
+import { AnimatedCard, AnimatedCounter } from "../../components/motion/MotionPrimitives";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { EventItem, User } from "../../types";
 
@@ -61,34 +62,34 @@ export function AdminDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <AnimatedCard className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Total Volunteers</span>
             <Users className="h-4 w-4 text-teal-600" />
           </div>
-          <div className="mt-2 text-2xl font-bold">{volunteers.length}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mt-2 text-2xl font-bold"><AnimatedCounter value={volunteers.length} /></div>
+        </AnimatedCard>
+        <AnimatedCard delay={0.05} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Pending Approvals</span>
             <CheckCircle2 className="h-4 w-4 text-amber-500" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-amber-600">{pending.length}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mt-2 text-2xl font-bold text-amber-600"><AnimatedCounter value={pending.length} /></div>
+        </AnimatedCard>
+        <AnimatedCard delay={0.1} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Open Events</span>
             <Calendar className="h-4 w-4 text-teal-600" />
           </div>
-          <div className="mt-2 text-2xl font-bold">{openEvents.length}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mt-2 text-2xl font-bold"><AnimatedCounter value={openEvents.length} /></div>
+        </AnimatedCard>
+        <AnimatedCard delay={0.15} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Outbox Alerts Sent</span>
             <Mail className="h-4 w-4 text-indigo-500" />
           </div>
-          <div className="mt-2 text-2xl font-bold">{outbox.length}</div>
-        </div>
+          <div className="mt-2 text-2xl font-bold"><AnimatedCounter value={outbox.length} /></div>
+        </AnimatedCard>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

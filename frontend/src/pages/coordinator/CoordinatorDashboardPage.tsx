@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Calendar, Users } from "lucide-react";
 import { apiFetch } from "../../api/client";
+import { AnimatedCard, AnimatedCounter } from "../../components/motion/MotionPrimitives";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
 import { EventItem, User } from "../../types";
@@ -36,20 +37,20 @@ export function CoordinatorDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <AnimatedCard className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Assigned Events</span>
             <Calendar className="h-4 w-4 text-teal-600" />
           </div>
-          <div className="mt-2 text-2xl font-bold">{events.length}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mt-2 text-2xl font-bold"><AnimatedCounter value={events.length} /></div>
+        </AnimatedCard>
+        <AnimatedCard delay={0.05} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Assigned Event Volunteers</span>
             <Users className="h-4 w-4 text-teal-600" />
           </div>
-          <div className="mt-2 text-2xl font-bold">{volunteers.length}</div>
-        </div>
+          <div className="mt-2 text-2xl font-bold"><AnimatedCounter value={volunteers.length} /></div>
+        </AnimatedCard>
       </div>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">

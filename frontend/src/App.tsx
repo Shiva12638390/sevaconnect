@@ -1,6 +1,8 @@
 import React from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
+import { PageTransition } from "./components/motion/MotionPrimitives";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
@@ -13,6 +15,7 @@ import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { CoordinatorDashboardPage } from "./pages/coordinator/CoordinatorDashboardPage";
 import { ScannerPage } from "./pages/coordinator/ScannerPage";
+import { LandingPage } from "./pages/public/LandingPage";
 import { EventDetailPage } from "./pages/volunteer/EventDetailPage";
 import { EventsPage } from "./pages/volunteer/EventsPage";
 import { MyQrCardPage } from "./pages/volunteer/MyQrCardPage";
@@ -25,7 +28,7 @@ import { UserRole } from "./types";
 function HomeRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <div className="p-8 text-center text-sm">Loading...</div>;
-  if (!user) return <Navigate to="/nearby" replace />;
+  if (!user) return <LandingPage />;
   if (user.role === "admin") return <Navigate to="/admin" replace />;
   if (user.role === "coordinator") return <Navigate to="/coordinator" replace />;
   return <Navigate to="/dashboard" replace />;
@@ -45,15 +48,14 @@ function ProtectedRoute({
   return <>{children}</>;
 }
 
-export function App() {
+function AnimatedRoutes() {
+  const location = useLocation();
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <AppShell>
-            <Routes>
-              <Route path="/" element={<HomeRedirect />} />
-              <Route path="/login" element={<LoginPage />} />
+    <PageTransition key={location.pathname}>
+      <Routes location={location}>
+        <Route path="/" element={<HomeRedirect />} />
+        <Route path="/welcome" element={<LandingPage />} />
+        <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/nearby" element={<NearbyEventsPage />} />
@@ -158,11 +160,24 @@ export function App() {
                   </ProtectedRoute>
                 }
               />
-            </Routes>
-          </AppShell>
-        </BrowserRouter>
-      </AuthProvider>
-    </ThemeProvider>
+      </Routes>
+    </PageTransition>
+  );
+}
+
+export function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppShell>
+              <AnimatedRoutes />
+            </AppShell>
+          </BrowserRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </MotionConfig>
   );
 }
 
