@@ -185,6 +185,16 @@ export function AdminVolunteersPage() {
                           <FileText className="h-3 w-3" /> ID Doc
                         </button>
                       )}
+                      <button
+                        onClick={async () => {
+                          await apiFetch(`/qr/users/${v.id}/revoke`, { method: "POST" });
+                          setMsg(`Revoked QR code for ${v.full_name}.`);
+                          load();
+                        }}
+                        className="rounded-lg border border-amber-300 px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300"
+                      >
+                        Revoke QR
+                      </button>
                     </div>
                   </td>
                 )}

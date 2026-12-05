@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { BellRing, Calendar, Clock, MapPin, Navigation } from "lucide-react";
+import { BellRing, Calendar, Clock, MapPin, Navigation, QrCode } from "lucide-react";
 import { apiFetch } from "../../api/client";
 import { buildDirectionsUrl } from "../../components/map/NearbyMap";
 import { StatusBadge } from "../../components/shared/StatusBadge";
@@ -59,17 +59,25 @@ export function VolunteerDashboardPage() {
           </p>
         </div>
 
-        <button
-          onClick={handleEnablePush}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-            pushSubscribed
-              ? "border border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
-              : "bg-teal-700 text-white hover:bg-teal-800"
-          }`}
-        >
-          <BellRing className="h-4 w-4" />
-          {pushSubscribed ? t("dashboard.pushEnabled") : t("dashboard.enablePush")}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/my-qr"
+            className="inline-flex items-center gap-2 rounded-xl border border-teal-700 px-4 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950/50"
+          >
+            <QrCode className="h-4 w-4" /> My QR / ID Card
+          </Link>
+          <button
+            onClick={handleEnablePush}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              pushSubscribed
+                ? "border border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+                : "bg-teal-700 text-white hover:bg-teal-800"
+            }`}
+          >
+            <BellRing className="h-4 w-4" />
+            {pushSubscribed ? t("dashboard.pushEnabled") : t("dashboard.enablePush")}
+          </button>
+        </div>
       </div>
 
       {pushMsg && (

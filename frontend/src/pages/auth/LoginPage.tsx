@@ -1,19 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { KeyRound, Mail, ShieldAlert } from "lucide-react";
+import { KeyRound, Mail, QrCode, ShieldAlert } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
+import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { useAuth } from "../../contexts/AuthContext";
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { login, loginWithGoogle } = useAuth();
+  const { login, loginWithGoogle, loginWithQr } = useAuth();
   const navigate = useNavigate();
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
+  const [mode, setMode] = useState<"password" | "qr">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [qrToken, setQrToken] = useState("");
+  const [qrPin, setQrPin] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -108,6 +112,24 @@ export function LoginPage() {
           </div>
         )}
 
+        <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-slate-950">
+          <button
+            type="button"
+            onClick={() => { setMode("password"); setError(""); }}
+            className={`rounded-lg py-1.5 transition ${mode === "password" ? "bg-white shadow-sm text-teal-700 dark:bg-slate-800 dark:text-teal-300" : "text-slate-500"}`}
+          >
+            Email &amp; Password
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode("qr"); setError(""); }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 transition ${mode === "qr" ? "bg-white shadow-sm text-teal-700 dark:bg-slate-800 dark:text-teal-300" : "text-slate-500"}`}
+          >
+            <QrCode className="h-3.5 w-3.5" /> QR + PIN
+          </button>
+        </div>
+
+        {mode === "password" ? (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-medium">{t("auth.email")}</label>
@@ -155,6 +177,52 @@ export function LoginPage() {
             {submitting ? t("common.loading") : t("auth.signIn")}
           </button>
         </form>
+        ) : (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError("");
+            setSubmitting(true);
+            try {
+              const user = await loginWithQr(qrToken, qrPin);
+              if (user.role === "admin") navigate("/admin");
+              else if (user.role === "coordinator") navigate("/coordinator");
+              else navigate("/dashboard");
+            } catch (err) {
+              setError(err instanceof ApiError ? err.message : "QR login failed.");
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <QrScannerBox title="Scan or Upload Volunteer ID QR" onScan={(tok) => setQrToken(tok)} />
+          {qrToken && (
+            <div className="rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+              QR captured! Enter your 6+ digit QR PIN below.
+            </div>
+          )}
+          <div>
+            <label className="mb-1 block text-xs font-medium">QR Security PIN (6+ digits)</label>
+            <input
+              type="password"
+              required
+              pattern="\d{6,12}"
+              value={qrPin}
+              onChange={(e) => setQrPin(e.target.value)}
+              placeholder="e.g. 123456"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting || !qrToken}
+            className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+          >
+            {submitting ? t("common.loading") : "Verify QR & Sign In"}
+          </button>
+        </form>
+        )}
 
         {forgotOpen && (
           <form onSubmit={handleForgot} className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">

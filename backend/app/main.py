@@ -4,15 +4,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import close_mongo_connection, connect_to_mongo
-from app.routers import applications, auth, events, notifications, shifts, volunteers
+from app.routers import applications, attendance, auth, events, notifications, qr, shifts, volunteers
+from app.services.scheduler_service import start_scheduler, stop_scheduler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await connect_to_mongo()
+    db = await connect_to_mongo()
+    start_scheduler(db)
     try:
         yield
     finally:
+        stop_scheduler()
         await close_mongo_connection()
 
 
@@ -20,7 +23,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="SevaConnect NGO Volunteer Management API",
-        version="0.1.0 (Phase 1)",
+        version="0.2.0 (Phase 2)",
         lifespan=lifespan,
     )
 
@@ -34,13 +37,15 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        return {"status": "ok", "phase": 1}
+        return {"status": "ok", "phase": 2}
 
     app.include_router(auth.router)
     app.include_router(volunteers.router)
     app.include_router(events.router)
     app.include_router(applications.router)
     app.include_router(shifts.router)
+    app.include_router(qr.router)
+    app.include_router(attendance.router)
     app.include_router(notifications.router)
 
     return app

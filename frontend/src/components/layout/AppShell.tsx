@@ -4,15 +4,19 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Bell,
   Calendar,
+  ClipboardCheck,
   Compass,
   LayoutDashboard,
   LogOut,
   MapPin,
   Moon,
+  QrCode,
+  ScanLine,
   ShieldCheck,
   Sun,
   UserCheck,
-  Users
+  Users,
+  WifiOff
 } from "lucide-react";
 import { apiFetch } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
@@ -30,6 +34,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [unread, setUnread] = useState(0);
   const [bellOpen, setBellOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<string>("");
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   const loadNotifications = async () => {
     if (!user) return;
@@ -84,6 +100,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { to: "/admin", label: t("nav.dashboard"), icon: LayoutDashboard },
           { to: "/admin/volunteers", label: t("nav.adminVolunteers"), icon: Users },
           { to: "/admin/events", label: t("nav.adminEvents"), icon: ShieldCheck },
+          { to: "/scanner", label: "QR Scanner", icon: ScanLine },
+          { to: "/attendance", label: "Attendance", icon: ClipboardCheck },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
           { to: "/profile", label: t("nav.profile"), icon: UserCheck }
@@ -92,6 +110,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? [
           { to: "/coordinator", label: t("nav.dashboard"), icon: LayoutDashboard },
           { to: "/coordinator/events", label: t("nav.adminEvents"), icon: ShieldCheck },
+          { to: "/scanner", label: "QR Scanner", icon: ScanLine },
+          { to: "/attendance", label: "Attendance", icon: ClipboardCheck },
           { to: "/admin/volunteers", label: t("nav.adminVolunteers"), icon: Users },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
@@ -99,6 +119,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ]
       : [
           { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard },
+          { to: "/my-qr", label: "My QR & ID", icon: QrCode },
+          { to: "/attendance", label: "My Hours", icon: ClipboardCheck },
           { to: "/nearby", label: t("nav.nearby"), icon: MapPin },
           { to: "/events", label: t("nav.events"), icon: Compass },
           { to: "/shifts", label: t("nav.shifts"), icon: Calendar },
@@ -120,6 +142,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
 
           <div className="flex items-center gap-2">
+            {isOffline && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                <WifiOff className="h-3 w-3" /> Offline
+              </span>
+            )}
             {user && (
               <span className="hidden sm:inline-flex items-center rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold capitalize text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
                 {user.role}

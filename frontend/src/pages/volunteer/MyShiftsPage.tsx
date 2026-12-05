@@ -3,19 +3,29 @@ import { Link } from "react-router-dom";
 import { Calendar, Clock, MapPin } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
+import { getOfflineShifts, saveOfflineShifts } from "../../lib/offlineDb";
 import { ShiftItem } from "../../types";
 
 export function MyShiftsPage() {
   const { user } = useAuth();
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
+  const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState("");
 
   const load = async () => {
     try {
       const res = await apiFetch<{ items: ShiftItem[] }>("/shifts/calendar");
       setShifts(res.items);
+      setOfflineFallback(false);
+      await saveOfflineShifts(res.items);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load shifts.");
+      const cached = await getOfflineShifts();
+      if (cached.length > 0) {
+        setShifts(cached);
+        setOfflineFallback(true);
+      } else {
+        setError(err instanceof ApiError ? err.message : "Failed to load shifts.");
+      }
     }
   };
 
@@ -52,6 +62,11 @@ export function MyShiftsPage() {
         </p>
       </div>
 
+      {offlineFallback && (
+        <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+          Offline Mode: displaying your cached upcoming shift schedule.
+        </div>
+      )}
       {error && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</div>}
 
       {Object.keys(grouped).length === 0 ? (

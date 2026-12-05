@@ -239,6 +239,7 @@ async def create_event(
         "pincode": payload.pincode.strip(),
         "location": make_geojson_point(lat, lng),
         "geofence_radius_m": payload.geofence_radius_m,
+        "require_geofence": payload.require_geofence,
         "required_skills": sorted({s.strip().lower() for s in payload.required_skills if s.strip()}),
         "volunteers_needed": payload.volunteers_needed,
         "approved_count": 0,

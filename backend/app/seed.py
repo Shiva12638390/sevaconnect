@@ -305,6 +305,7 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
             "pincode": pin,
             "location": make_geojson_point(lat, lng),
             "geofence_radius_m": 250,
+            "require_geofence": False,
             "required_skills": req_skills,
             "volunteers_needed": needed,
             "approved_count": approved_cnt,
@@ -389,6 +390,40 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
             "channels": ["in_app"],
             "created_at": now,
         }
+    )
+
+    # Seed sample completed attendance records for Phase 2 visibility
+    await db.attendance.insert_many(
+        [
+            {
+                "event_id": event_ids[7],
+                "shift_id": shift_ids[7][0],
+                "volunteer_id": volunteer_ids[1],
+                "check_in_at": now - timedelta(days=6),
+                "check_out_at": now - timedelta(days=6) + timedelta(hours=3),
+                "duration_hours": 3.0,
+                "method": "admin_qr",
+                "checked_in_by": coord1_id,
+                "approval_status": "approved",
+                "approved_by": coord1_id,
+                "notes": "Flood drill participation verified",
+                "created_at": now - timedelta(days=6),
+            },
+            {
+                "event_id": event_ids[7],
+                "shift_id": shift_ids[7][1],
+                "volunteer_id": volunteer_ids[3],
+                "check_in_at": now - timedelta(days=6) + timedelta(hours=2),
+                "check_out_at": now - timedelta(days=6) + timedelta(hours=4, minutes=30),
+                "duration_hours": 2.5,
+                "method": "self_qr",
+                "checked_in_by": volunteer_ids[3],
+                "approval_status": "pending",
+                "approved_by": None,
+                "notes": "Self check-in awaiting approval",
+                "created_at": now - timedelta(days=6),
+            },
+        ]
     )
 
     return {

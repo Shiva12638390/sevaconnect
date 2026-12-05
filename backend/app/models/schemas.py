@@ -142,6 +142,7 @@ class EventCreate(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
     geofence_radius_m: int = Field(default=250, ge=50, le=5000)
+    require_geofence: bool = False
     required_skills: list[str] = Field(default_factory=list)
     volunteers_needed: int = Field(ge=1, le=5000)
     coordinator_ids: list[str] = Field(default_factory=list)
@@ -159,6 +160,7 @@ class EventUpdate(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
     geofence_radius_m: int | None = Field(default=None, ge=50, le=5000)
+    require_geofence: bool | None = None
     required_skills: list[str] | None = None
     volunteers_needed: int | None = Field(default=None, ge=1, le=5000)
     coordinator_ids: list[str] | None = None
@@ -209,6 +211,44 @@ class PushSubscriptionCreate(BaseModel):
 
 class PushSubscriptionDelete(BaseModel):
     endpoint: str = Field(min_length=10, max_length=1000)
+
+
+# ---------------- QR & Attendance Schemas ----------------
+class QrLoginRequest(BaseModel):
+    qr_token: str = Field(min_length=20, max_length=2000)
+    pin: str = Field(min_length=6, max_length=12)
+
+
+class VolunteerQrScanRequest(BaseModel):
+    qr_token: str = Field(min_length=20, max_length=2000)
+    event_id: str
+    shift_id: str | None = None
+    action: Literal["auto", "checkin", "checkout"] = "auto"
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    scanned_at_offline: datetime | None = None
+
+
+class EventSelfCheckInRequest(BaseModel):
+    qr_token: str = Field(min_length=20, max_length=2000)
+    shift_id: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+
+class ManualAttendanceRequest(BaseModel):
+    event_id: str
+    shift_id: str | None = None
+    volunteer_id: str | None = None
+    check_in_at: datetime
+    check_out_at: datetime
+    notes: str = Field(default="", max_length=500)
+
+
+class AttendanceApprovalRequest(BaseModel):
+    approval_status: Literal["approved", "adjusted", "rejected"]
+    adjusted_hours: float | None = Field(default=None, ge=0.0, le=48.0)
+    notes: str = Field(default="", max_length=500)
 
 
 # ---------------- Document Serializers ----------------
@@ -279,6 +319,7 @@ def serialize_event(doc: dict, *, distance_km: float | None = None) -> dict:
         "lat": lat,
         "lng": lng,
         "geofence_radius_m": doc.get("geofence_radius_m", 250),
+        "require_geofence": bool(doc.get("require_geofence", False)),
         "required_skills": doc.get("required_skills", []),
         "volunteers_needed": volunteers_needed,
         "approved_count": approved_count,
@@ -326,4 +367,39 @@ def serialize_application(doc: dict) -> dict:
         "reviewed_by": oid_str(doc["reviewed_by"]) if doc.get("reviewed_by") else None,
         "reviewed_at": doc.get("reviewed_at"),
         "created_at": doc.get("created_at"),
+    }
+
+
+def serialize_attendance(doc: dict) -> dict:
+    return {
+        "id": oid_str(doc.get("_id")),
+        "event_id": oid_str(doc.get("event_id")),
+        "shift_id": oid_str(doc["shift_id"]) if doc.get("shift_id") else None,
+        "volunteer_id": oid_str(doc.get("volunteer_id")),
+        "check_in_at": doc.get("check_in_at"),
+        "check_out_at": doc.get("check_out_at"),
+        "duration_hours": float(doc.get("duration_hours", 0.0)),
+        "method": doc.get("method", "manual"),
+        "checked_in_by": oid_str(doc["checked_in_by"]) if doc.get("checked_in_by") else None,
+        "approval_status": doc.get("approval_status", "pending"),
+        "approved_by": oid_str(doc["approved_by"]) if doc.get("approved_by") else None,
+        "notes": doc.get("notes", ""),
+        "created_at": doc.get("created_at"),
+    }
+
+
+def serialize_qr_scan(doc: dict) -> dict:
+    return {
+        "id": oid_str(doc.get("_id")),
+        "scan_type": doc.get("scan_type"),
+        "jti": doc.get("jti"),
+        "token_version": doc.get("token_version"),
+        "actor_user_id": oid_str(doc.get("actor_user_id")) if doc.get("actor_user_id") else None,
+        "target_user_id": oid_str(doc.get("target_user_id")) if doc.get("target_user_id") else None,
+        "event_id": oid_str(doc.get("event_id")) if doc.get("event_id") else None,
+        "outcome": doc.get("outcome"),
+        "reason": doc.get("reason", ""),
+        "geo": doc.get("geo"),
+        "ip_address": doc.get("ip_address"),
+        "scanned_at": doc.get("scanned_at"),
     }

@@ -17,7 +17,7 @@ def _make_png_bytes() -> bytes:
 async def test_seed_counts_and_health(client, test_db):
     res = await client.get("/api/health")
     assert res.status_code == 200
-    assert res.json()["phase"] == 1
+    assert res.json()["phase"] >= 1
 
     assert await test_db.users.count_documents({"role": "admin"}) == 1
     assert await test_db.users.count_documents({"role": "coordinator"}) == 2

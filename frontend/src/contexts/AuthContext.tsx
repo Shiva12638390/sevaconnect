@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens } from "../api/client";
 import i18n from "../i18n";
+import { clearOfflineQr } from "../lib/offlineDb";
 import { User } from "../types";
 
 interface AuthContextValue {
@@ -8,6 +9,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
   loginWithGoogle: (idToken: string) => Promise<User>;
+  loginWithQr: (qrToken: string, pin: string) => Promise<User>;
   register: (payload: Record<string, unknown>) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<User | null>;
@@ -75,6 +77,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   };
 
+  const loginWithQr = async (qrToken: string, pin: string) => {
+    const data = await apiFetch<{ access_token: string; refresh_token: string; user: User }>(
+      "/auth/qr-login",
+      { method: "POST", body: JSON.stringify({ qr_token: qrToken, pin }) },
+      false
+    );
+    setStoredTokens(data.access_token, data.refresh_token);
+    setUser(data.user);
+    syncUserLanguage(data.user);
+    return data.user;
+  };
+
   const register = async (payload: Record<string, unknown>) => {
     const data = await apiFetch<{ access_token: string; refresh_token: string; user: User }>(
       "/auth/register",
@@ -100,11 +114,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     clearStoredTokens();
+    await clearOfflineQr().catch(() => {});
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, loginWithGoogle, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, loginWithGoogle, loginWithQr, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -79,6 +79,14 @@ async def init_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.applications.create_index([("event_id", ASCENDING), ("volunteer_id", ASCENDING)], unique=True)
     await db.applications.create_index([("volunteer_id", ASCENDING), ("status", ASCENDING)])
 
+    # attendance & qr_scans
+    await db.attendance.create_index([("event_id", ASCENDING), ("volunteer_id", ASCENDING)])
+    await db.attendance.create_index([("volunteer_id", ASCENDING), ("approval_status", ASCENDING)])
+    await db.attendance.create_index([("event_id", ASCENDING), ("check_in_at", DESCENDING)])
+    await db.qr_scans.create_index([("scanned_at", DESCENDING)])
+    await db.qr_scans.create_index([("target_user_id", ASCENDING), ("scanned_at", DESCENDING)])
+    await db.qr_scans.create_index([("event_id", ASCENDING), ("scanned_at", DESCENDING)])
+
     # notifications & push
     await db.notifications.create_index([("user_id", ASCENDING), ("read", ASCENDING), ("created_at", DESCENDING)])
     await db.push_subscriptions.create_index([("endpoint", ASCENDING)], unique=True)

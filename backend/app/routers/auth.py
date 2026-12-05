@@ -14,6 +14,7 @@ from app.models.schemas import (
     ForgotPasswordRequest,
     GoogleAuthRequest,
     LoginRequest,
+    QrLoginRequest,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
@@ -24,6 +25,11 @@ from app.models.schemas import (
 from app.services.audit_service import log_audit
 from app.services.geo_service import geocode_fallback, make_geojson_point
 from app.services.notification_service import dispatch_email
+from app.services.qr_service import (
+    decode_qr_jwt_unverified_sub,
+    record_qr_scan,
+    verify_volunteer_qr_token,
+)
 from app.services.rate_limit_service import (
     check_lockouts,
     clear_buckets,
@@ -185,6 +191,95 @@ async def login(
         actor_id=oid_str(user["_id"]),
         actor_role=user["role"],
         action="user_logged_in",
+        resource_type="auth",
+        ip_address=ip,
+    )
+    return await _issue_session_tokens(db, user)
+
+
+@router.post("/qr-login")
+async def qr_pin_login(
+    payload: QrLoginRequest,
+    request: Request,
+    db: AsyncIOMotorDatabase = Depends(get_db),
+):
+    ip = get_client_ip(request)
+    peek_sub = decode_qr_jwt_unverified_sub(payload.qr_token)
+    buckets = [f"qr_login:ip:{ip}"]
+    if peek_sub:
+        buckets.append(f"qr_login:acct:{peek_sub}")
+    await check_lockouts(db, buckets)
+
+    user, claims, outcome, reason = await verify_volunteer_qr_token(db, payload.qr_token)
+    target_oid = user["_id"] if user else parse_oid(peek_sub or "")
+    if outcome != "success" or not user:
+        await record_qr_scan(
+            db,
+            scan_type="login",
+            jti=claims.get("jti") if claims else None,
+            token_version=claims.get("ver") if claims else None,
+            actor_user_id=target_oid,
+            target_user_id=target_oid,
+            outcome=outcome,
+            reason=reason,
+            ip_address=ip,
+        )
+        await record_failed_attempt(db, buckets, max_attempts=5, window_minutes=15, lockout_minutes=15)
+        code = status.HTTP_403_FORBIDDEN if outcome == "revoked" else status.HTTP_401_UNAUTHORIZED
+        raise HTTPException(status_code=code, detail=reason)
+
+    acct_bucket = f"qr_login:acct:{oid_str(user['_id'])}"
+    if acct_bucket not in buckets:
+        buckets.append(acct_bucket)
+        await check_lockouts(db, [acct_bucket])
+
+    if not user.get("qr_pin_hash"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="QR login requires configuring a 6+ digit QR PIN in your profile first.",
+        )
+
+    if not verify_secret(payload.pin, user["qr_pin_hash"]):
+        await record_qr_scan(
+            db,
+            scan_type="login",
+            jti=claims.get("jti") if claims else None,
+            token_version=claims.get("ver") if claims else None,
+            actor_user_id=user["_id"],
+            target_user_id=user["_id"],
+            outcome="invalid",
+            reason="Incorrect QR login PIN.",
+            ip_address=ip,
+        )
+        locked = await record_failed_attempt(db, buckets, max_attempts=5, window_minutes=15, lockout_minutes=15)
+        if locked:
+            await log_audit(
+                db,
+                actor_id=oid_str(user["_id"]),
+                actor_role=user["role"],
+                action="qr_login_lockout_triggered",
+                resource_type="auth",
+                ip_address=ip,
+            )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid QR PIN.")
+
+    await clear_buckets(db, buckets)
+    await record_qr_scan(
+        db,
+        scan_type="login",
+        jti=claims.get("jti") if claims else None,
+        token_version=claims.get("ver") if claims else None,
+        actor_user_id=user["_id"],
+        target_user_id=user["_id"],
+        outcome="success",
+        reason="QR + PIN login verified.",
+        ip_address=ip,
+    )
+    await log_audit(
+        db,
+        actor_id=oid_str(user["_id"]),
+        actor_role=user["role"],
+        action="user_qr_logged_in",
         resource_type="auth",
         ip_address=ip,
     )

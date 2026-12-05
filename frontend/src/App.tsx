@@ -5,13 +5,16 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { AdminVolunteersPage } from "./pages/admin/AdminVolunteersPage";
+import { AttendancePage } from "./pages/admin/AttendancePage";
 import { ManageEventsPage } from "./pages/admin/ManageEventsPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { CoordinatorDashboardPage } from "./pages/coordinator/CoordinatorDashboardPage";
+import { ScannerPage } from "./pages/coordinator/ScannerPage";
 import { EventDetailPage } from "./pages/volunteer/EventDetailPage";
 import { EventsPage } from "./pages/volunteer/EventsPage";
+import { MyQrCardPage } from "./pages/volunteer/MyQrCardPage";
 import { MyShiftsPage } from "./pages/volunteer/MyShiftsPage";
 import { NearbyEventsPage } from "./pages/volunteer/NearbyEventsPage";
 import { ProfilePage } from "./pages/volunteer/ProfilePage";
@@ -61,6 +64,30 @@ export function App() {
                 element={
                   <ProtectedRoute roles={["volunteer"]}>
                     <VolunteerDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/my-qr"
+                element={
+                  <ProtectedRoute roles={["volunteer"]}>
+                    <MyQrCardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/attendance"
+                element={
+                  <ProtectedRoute>
+                    <AttendancePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/scanner"
+                element={
+                  <ProtectedRoute roles={["admin", "coordinator"]}>
+                    <ScannerPage />
                   </ProtectedRoute>
                 }
               />
