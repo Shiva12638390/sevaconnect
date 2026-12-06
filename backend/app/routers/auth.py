@@ -80,14 +80,21 @@ async def register_volunteer(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     ip = get_client_ip(request)
+    email_norm = payload.email.lower().strip()
     await enforce_request_rate(db, f"reg:ip:{ip}", max_requests=10, window_minutes=15)
+    await enforce_request_rate(db, f"reg:acct:{email_norm}", max_requests=5, window_minutes=15)
 
     pw_err = validate_password_strength(payload.password)
     if pw_err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=pw_err)
 
-    email_norm = payload.email.lower().strip()
     now = utcnow()
+    existing_user = await db.users.find_one({"email": email_norm}, {"_id": 1})
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to complete registration with the provided details. Try signing in or resetting your password.",
+        )
 
     location = None
     city = payload.city.strip()
@@ -120,6 +127,8 @@ async def register_volunteer(
         "alert_radius_km": payload.alert_radius_km,
         "notification_prefs": {"email": True, "sms": False, "push": True, "nearby_alerts": True},
         "preferred_language": payload.preferred_language,
+        "accepted_terms": True,
+        "terms_accepted_at": now,
         "qr_version": 1,
         "qr_grace_version": None,
         "qr_grace_until": None,
@@ -138,7 +147,10 @@ async def register_volunteer(
         res = await db.users.insert_one(doc)
         doc["_id"] = res.inserted_id
     except DuplicateKeyError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to complete registration with the provided details. Try signing in or resetting your password.",
+        ) from exc
 
     await log_audit(
         db,
@@ -226,7 +238,7 @@ async def qr_pin_login(
         )
         await record_failed_attempt(db, buckets, max_attempts=5, window_minutes=15, lockout_minutes=15)
         code = status.HTTP_403_FORBIDDEN if outcome == "revoked" else status.HTTP_401_UNAUTHORIZED
-        raise HTTPException(status_code=code, detail=reason)
+        raise HTTPException(status_code=code, detail="Invalid or unauthorized QR credentials.")
 
     acct_bucket = f"qr_login:acct:{oid_str(user['_id'])}"
     if acct_bucket not in buckets:
@@ -234,9 +246,10 @@ async def qr_pin_login(
         await check_lockouts(db, [acct_bucket])
 
     if not user.get("qr_pin_hash"):
+        await record_failed_attempt(db, buckets, max_attempts=5, window_minutes=15, lockout_minutes=15)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="QR login requires configuring a 6+ digit QR PIN in your profile first.",
+            detail="QR login is not enabled for this account yet.",
         )
 
     if not verify_secret(payload.pin, user["qr_pin_hash"]):
@@ -261,7 +274,7 @@ async def qr_pin_login(
                 resource_type="auth",
                 ip_address=ip,
             )
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid QR PIN.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid QR or PIN credentials.")
 
     await clear_buckets(db, buckets)
     await record_qr_scan(
@@ -407,6 +420,7 @@ async def forgot_password(
                 f"Use this one-time link (valid for 30 minutes) to reset your password:\n{reset_url}\n\n"
                 "If you did not request this, you can safely ignore this message."
             ),
+            redact_outbox_body=True,
         )
         await log_audit(
             db,
@@ -426,6 +440,9 @@ async def reset_password(
     request: Request,
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
+    ip = get_client_ip(request)
+    await enforce_request_rate(db, f"reset:ip:{ip}", max_requests=10, window_minutes=15)
+
     pw_err = validate_password_strength(payload.new_password)
     if pw_err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=pw_err)

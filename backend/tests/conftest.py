@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from mongomock_motor import AsyncMongoMockClient
 
 from app.config import get_settings
+from app.database import init_indexes
 from app.dependencies import get_db
 from app.main import create_app
 from app.seed import seed_database
@@ -22,11 +23,15 @@ def temp_upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest_asyncio.fixture
-async def test_db(temp_upload_dir):
+async def test_db(temp_upload_dir, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("ENV", "development")
+    get_settings.cache_clear()
     client = AsyncMongoMockClient()
     db = client["ngo_vms_test"]
-    await seed_database(db)
+    await init_indexes(db)
+    await seed_database(db, demo_password="Password123!", demo_pin="123456")
     yield db
+    get_settings.cache_clear()
 
 
 @pytest_asyncio.fixture

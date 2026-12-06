@@ -1,7 +1,61 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
+import { API_BASE } from "../lib/apiConfig";
 
 const ACCESS_KEY = "sevaconnect_access_token";
 const REFRESH_KEY = "sevaconnect_refresh_token";
+
+type SlowServerListener = (waking: boolean) => void;
+const slowListeners = new Set<SlowServerListener>();
+let inFlightCount = 0;
+let slowTimer: ReturnType<typeof setTimeout> | null = null;
+let wakingState = false;
+
+function notifySlowListeners(next: boolean) {
+  if (wakingState === next) return;
+  wakingState = next;
+  for (const fn of slowListeners) {
+    fn(next);
+  }
+}
+
+export function subscribeSlowServer(listener: SlowServerListener): () => void {
+  slowListeners.add(listener);
+  listener(wakingState);
+  return () => {
+    slowListeners.delete(listener);
+  };
+}
+
+function beginTrackedRequest() {
+  inFlightCount += 1;
+  if (slowTimer === null && !wakingState) {
+    slowTimer = setTimeout(() => {
+      slowTimer = null;
+      if (inFlightCount > 0) {
+        notifySlowListeners(true);
+      }
+    }, 2500);
+  }
+}
+
+function endTrackedRequest() {
+  inFlightCount = Math.max(0, inFlightCount - 1);
+  if (inFlightCount === 0) {
+    if (slowTimer !== null) {
+      clearTimeout(slowTimer);
+      slowTimer = null;
+    }
+    notifySlowListeners(false);
+  }
+}
+
+async function trackedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  beginTrackedRequest();
+  try {
+    return await fetch(input, init);
+  } finally {
+    endTrackedRequest();
+  }
+}
 
 export function getStoredTokens() {
   return {
@@ -32,7 +86,7 @@ async function refreshAccessToken(): Promise<string | null> {
   const { refreshToken } = getStoredTokens();
   if (!refreshToken) return null;
   try {
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
+    const res = await trackedFetch(`${API_BASE}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken })
@@ -63,13 +117,13 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await trackedFetch(`${API_BASE}${path}`, { ...options, headers });
 
   if (res.status === 401 && retryOn401) {
     const nextToken = await refreshAccessToken();
     if (nextToken) {
       headers.set("Authorization", `Bearer ${nextToken}`);
-      const retryRes = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      const retryRes = await trackedFetch(`${API_BASE}${path}`, { ...options, headers });
       if (!retryRes.ok) {
         const errData = await retryRes.json().catch(() => ({}));
         throw new ApiError(retryRes.status, errData.detail || retryRes.statusText);
@@ -88,7 +142,7 @@ export async function apiFetch<T>(
 
 export async function fetchPrivateBlobUrl(path: string): Promise<string> {
   const { accessToken } = getStoredTokens();
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await trackedFetch(`${API_BASE}${path}`, {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
   });
   if (!res.ok) {
@@ -110,7 +164,7 @@ export async function downloadAuthenticatedFile(
     headers.set("Content-Type", "application/json");
   }
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await trackedFetch(`${API_BASE}${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new ApiError(res.status, err.detail || "Failed to download file");

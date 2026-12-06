@@ -157,6 +157,7 @@ export function validateRegisterForm(input: {
   pincode: string;
   address: string;
   emergencyPhone: string;
+  acceptedTerms?: boolean;
 }): ValidationResult {
   const errors: Record<string, string> = {};
   const nameErr = validateFullName(input.fullName);
@@ -185,6 +186,10 @@ export function validateRegisterForm(input: {
 
   const emPhoneErr = validatePhone(input.emergencyPhone, "Emergency phone");
   if (emPhoneErr) errors.emergencyPhone = emPhoneErr;
+
+  if (input.acceptedTerms === false) {
+    errors.acceptedTerms = "You must agree to the Privacy Policy and Terms of Service.";
+  }
 
   return buildResult(errors);
 }

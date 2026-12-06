@@ -1,10 +1,10 @@
-declare module "vanta/dist/vanta.fog.min" {
+declare module "vanta/dist/vanta.dots.min" {
   export interface VantaEffectInstance {
     destroy: () => void;
     resize?: () => void;
   }
 
-  export interface VantaFogOptions {
+  export interface VantaDotsOptions {
     el: HTMLElement | string;
     THREE?: unknown;
     mouseControls?: boolean;
@@ -12,15 +12,16 @@ declare module "vanta/dist/vanta.fog.min" {
     gyroControls?: boolean;
     minHeight?: number;
     minWidth?: number;
-    highlightColor?: number;
-    midtoneColor?: number;
-    lowlightColor?: number;
-    baseColor?: number;
-    blurFactor?: number;
-    speed?: number;
-    zoom?: number;
+    scale?: number;
+    scaleMobile?: number;
+    color?: number;
+    color2?: number;
+    backgroundColor?: number;
+    size?: number;
+    spacing?: number;
+    showLines?: boolean;
   }
 
-  const FOG: (options: VantaFogOptions) => VantaEffectInstance;
-  export default FOG;
+  const DOTS: (options: VantaDotsOptions) => VantaEffectInstance;
+  export default DOTS;
 }

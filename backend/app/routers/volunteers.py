@@ -1,12 +1,13 @@
+from datetime import timezone
 import re
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.config import get_settings
 from app.dependencies import get_coordinator_scoped_volunteer_ids, get_current_user, get_db, require_roles
 from app.models.schemas import (
     BackgroundCheckUpdate,
+    DeleteAccountRequest,
     QrPinUpdateRequest,
     UserRoleUpdate,
     UserStatusUpdate,
@@ -16,10 +17,20 @@ from app.models.schemas import (
     serialize_user,
 )
 from app.services.audit_service import log_audit
-from app.services.file_service import resolve_private_file_path, save_private_upload
+from app.services.file_service import (
+    delete_private_upload,
+    read_private_upload_bytes,
+    sanitize_download_filename,
+    save_private_upload,
+)
 from app.services.geo_service import geocode_fallback, make_geojson_point
 from app.services.notification_service import create_notification, dispatch_email
-from app.services.rate_limit_service import get_client_ip
+from app.services.rate_limit_service import (
+    check_lockouts,
+    enforce_request_rate,
+    get_client_ip,
+    record_failed_attempt,
+)
 from app.services.security import hash_secret, utcnow, validate_qr_pin, verify_secret
 
 router = APIRouter(prefix="/api/volunteers", tags=["volunteers"])
@@ -114,21 +125,39 @@ async def set_or_update_qr_pin(
 
 @router.post("/me/avatar")
 async def upload_avatar(
+    request: Request,
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
+    ip = get_client_ip(request)
+    uid = oid_str(current_user["_id"])
+    await enforce_request_rate(db, f"upload:ip:{ip}", max_requests=20, window_minutes=15)
+    await enforce_request_rate(db, f"upload:acct:{uid}", max_requests=15, window_minutes=15)
+
     settings = get_settings()
-    meta = await save_private_upload(file, category="avatars", allow_pdf=False, max_mb=settings.MAX_AVATAR_MB)
+    meta = await save_private_upload(
+        db,
+        file,
+        category="avatars",
+        allow_pdf=False,
+        max_mb=settings.MAX_AVATAR_MB,
+        owner_id=uid,
+    )
     meta["uploaded_at"] = utcnow()
     old_meta = current_user.get("photo_file")
     await db.users.update_one({"_id": current_user["_id"]}, {"$set": {"photo_file": meta, "updated_at": utcnow()}})
     if old_meta:
-        try:
-            resolve_private_file_path(old_meta).unlink(missing_ok=True)
-        except Exception:
-            pass
-    return {"message": "Avatar uploaded.", "meta": meta}
+        await delete_private_upload(db, old_meta)
+    return {
+        "message": "Avatar uploaded to persistent GridFS storage.",
+        "meta": {
+            "original_name": meta["original_name"],
+            "mime_type": meta["mime_type"],
+            "size_bytes": meta["size_bytes"],
+            "storage": meta["storage"],
+        },
+    }
 
 
 @router.post("/me/id-document")
@@ -138,27 +167,151 @@ async def upload_id_document(
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
+    ip = get_client_ip(request)
+    uid = oid_str(current_user["_id"])
+    await enforce_request_rate(db, f"upload:ip:{ip}", max_requests=20, window_minutes=15)
+    await enforce_request_rate(db, f"upload:acct:{uid}", max_requests=15, window_minutes=15)
+
     settings = get_settings()
-    meta = await save_private_upload(file, category="id_documents", allow_pdf=True, max_mb=settings.MAX_UPLOAD_MB)
+    meta = await save_private_upload(
+        db,
+        file,
+        category="id_documents",
+        allow_pdf=True,
+        max_mb=settings.MAX_UPLOAD_MB,
+        owner_id=uid,
+    )
     meta["uploaded_at"] = utcnow()
     old_meta = current_user.get("id_document")
     await db.users.update_one({"_id": current_user["_id"]}, {"$set": {"id_document": meta, "updated_at": utcnow()}})
     if old_meta:
-        try:
-            resolve_private_file_path(old_meta).unlink(missing_ok=True)
-        except Exception:
-            pass
+        await delete_private_upload(db, old_meta)
     await log_audit(
         db,
-        actor_id=oid_str(current_user["_id"]),
+        actor_id=uid,
         actor_role=current_user["role"],
         action="id_document_uploaded",
         resource_type="user",
-        resource_id=oid_str(current_user["_id"]),
-        details={"mime_type": meta["mime_type"], "size_bytes": meta["size_bytes"]},
-        ip_address=get_client_ip(request),
+        resource_id=uid,
+        details={"mime_type": meta["mime_type"], "size_bytes": meta["size_bytes"], "storage": meta["storage"]},
+        ip_address=ip,
     )
-    return {"message": "ID document uploaded to private storage.", "meta": {"original_name": meta["original_name"], "mime_type": meta["mime_type"], "size_bytes": meta["size_bytes"]}}
+    return {
+        "message": "ID document uploaded to private GridFS storage.",
+        "meta": {"original_name": meta["original_name"], "mime_type": meta["mime_type"], "size_bytes": meta["size_bytes"]},
+    }
+
+
+async def _perform_account_deletion(
+    db: AsyncIOMotorDatabase,
+    current_user: dict,
+    payload: DeleteAccountRequest,
+    request: Request,
+) -> dict:
+    ip = get_client_ip(request)
+    uid = oid_str(current_user["_id"])
+    buckets = [f"delete_acct:ip:{ip}", f"delete_acct:acct:{uid}"]
+    await check_lockouts(db, buckets)
+    await enforce_request_rate(db, f"delete_acct:req:{uid}", max_requests=10, window_minutes=15)
+
+    if current_user.get("password_hash"):
+        if not payload.current_password or not verify_secret(payload.current_password, current_user["password_hash"]):
+            await record_failed_attempt(db, buckets, max_attempts=5, window_minutes=15, lockout_minutes=15)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Current password is required and must match to delete your account.",
+            )
+
+    if current_user.get("role") == "admin":
+        other_admins = await db.users.count_documents(
+            {"role": "admin", "status": "approved", "_id": {"$ne": current_user["_id"]}}
+        )
+        if other_admins == 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Assign at least one other active Admin before deleting the only Admin account.",
+            )
+
+    user_oid = current_user["_id"]
+    now = utcnow()
+
+    for field in ("photo_file", "id_document"):
+        if current_user.get(field):
+            await delete_private_upload(db, current_user.get(field))
+
+    # Release spots from approved upcoming applications
+    approved_apps = await db.applications.find({"volunteer_id": user_oid, "status": "approved"}).to_list(length=500)
+    for app_doc in approved_apps:
+        ev_doc = await db.events.find_one_and_update(
+            {"_id": app_doc["event_id"], "approved_count": {"$gt": 0}},
+            {"$inc": {"approved_count": -1}, "$set": {"updated_at": now}},
+        )
+        if ev_doc and ev_doc.get("status") == "full":
+            end_at = ev_doc.get("end_at")
+            if end_at and end_at.tzinfo is None:
+                end_at = end_at.replace(tzinfo=timezone.utc)
+            if end_at and end_at > now:
+                await db.events.update_one(
+                    {"_id": ev_doc["_id"], "status": "full", "$expr": {"$lt": ["$approved_count", "$volunteers_needed"]}},
+                    {"$set": {"status": "open", "updated_at": now}},
+                )
+
+    await db.shifts.update_many({}, {"$pull": {"assigned_volunteer_ids": user_oid}})
+    await db.events.update_many({}, {"$pull": {"coordinator_ids": user_oid}})
+    await db.emergency_callouts.update_many(
+        {},
+        {"$pull": {"notified_volunteer_ids": user_oid, "responded_volunteer_ids": user_oid}},
+    )
+
+    await db.applications.delete_many({"volunteer_id": user_oid})
+    await db.refresh_tokens.delete_many({"user_id": user_oid})
+    await db.password_reset_tokens.delete_many({"user_id": user_oid})
+    await db.push_subscriptions.delete_many({"user_id": user_oid})
+    await db.notifications.delete_many({"user_id": user_oid})
+    await db.ws_tickets.delete_many({"user_id": user_oid})
+    await db.reminder_deliveries.delete_many({"volunteer_id": user_oid})
+
+    await db.feedback.update_many(
+        {"volunteer_id": user_oid},
+        {"$set": {"volunteer_name": "Former Volunteer", "anonymous": True}},
+    )
+    await db.event_messages.update_many(
+        {"sender_id": user_oid},
+        {"$set": {"sender_name": "Former User"}},
+    )
+    await db.users.delete_one({"_id": user_oid})
+
+    await log_audit(
+        db,
+        actor_id="deleted_user",
+        actor_role=current_user.get("role", "volunteer"),
+        action="user_deleted_own_account",
+        resource_type="user",
+        resource_id=uid,
+        details={"mode": "self_service"},
+        ip_address=ip,
+    )
+    return {"message": "Your account and personal data have been permanently deleted."}
+
+
+@router.post("/me/delete-account")
+async def delete_my_account_post(
+    payload: DeleteAccountRequest,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_db),
+):
+    return await _perform_account_deletion(db, current_user, payload, request)
+
+
+@router.delete("/me")
+async def delete_my_account(
+    payload: DeleteAccountRequest,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_db),
+):
+    return await _perform_account_deletion(db, current_user, payload, request)
 
 
 @router.get("/{user_id}/avatar")
@@ -182,11 +335,16 @@ async def download_avatar(
     if not target or not target.get("photo_file"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found.")
 
-    path = resolve_private_file_path(target["photo_file"])
-    return FileResponse(
-        path=path,
+    data = await read_private_upload_bytes(db, target["photo_file"])
+    safe_name = sanitize_download_filename(target["photo_file"].get("original_name", "avatar"), "avatar")
+    return Response(
+        content=data,
         media_type=target["photo_file"]["mime_type"],
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"},
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=300",
+        },
     )
 
 
@@ -214,7 +372,7 @@ async def download_id_document(
     if not target or not target.get("id_document"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ID document not found.")
 
-    path = resolve_private_file_path(target["id_document"])
+    data = await read_private_upload_bytes(db, target["id_document"])
     if is_admin and not is_owner:
         await log_audit(
             db,
@@ -226,11 +384,15 @@ async def download_id_document(
             ip_address=get_client_ip(request),
         )
 
-    return FileResponse(
-        path=path,
+    safe_name = sanitize_download_filename(target["id_document"].get("original_name", "id_document"), "id_document")
+    return Response(
+        content=data,
         media_type=target["id_document"]["mime_type"],
-        filename=target["id_document"].get("original_name", "id_document"),
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

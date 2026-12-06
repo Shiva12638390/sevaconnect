@@ -129,4 +129,18 @@ test("enforces schedule order and limits for events, shifts, announcements, and 
   assert.ok(badBulk.errors.subject);
   assert.ok(badBulk.errors.body);
   assert.ok(badBulk.errors.channels);
+
+  const noConsent = validateRegisterForm({
+    fullName: "Aarav Desai",
+    email: "aarav@example.org",
+    password: "StrongPass1",
+    phone: "+91-9811000010",
+    city: "New Delhi",
+    pincode: "110001",
+    address: "10 Tolstoy Marg",
+    emergencyPhone: "",
+    acceptedTerms: false
+  });
+  assert.equal(noConsent.valid, false);
+  assert.ok(noConsent.errors.acceptedTerms);
 });

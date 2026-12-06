@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Lock, MessageSquare, RefreshCw, Send, Wifi, WifiOff } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
+import { RAW_API_URL, resolveEventChatWsUrl } from "../../lib/apiConfig";
 import { MotionButton } from "../motion/MotionPrimitives";
 
 interface ChatMessage {
@@ -16,15 +17,7 @@ interface ChatMessage {
 }
 
 function buildWsUrl(eventId: string, ticket: string): string {
-  const apiUrl = import.meta.env.VITE_API_BASE_URL || "/api";
-  let wsBase: string;
-  if (apiUrl.startsWith("http://") || apiUrl.startsWith("https://")) {
-    const parsed = new URL(apiUrl);
-    wsBase = `${parsed.protocol === "https:" ? "wss:" : "ws:"}//${parsed.host}`;
-  } else {
-    wsBase = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
-  }
-  return `${wsBase}/ws/events/${eventId}/chat?ticket=${encodeURIComponent(ticket)}`;
+  return resolveEventChatWsUrl(eventId, ticket, RAW_API_URL, window.location);
 }
 
 export function EventChatPanel({ eventId }: { eventId: string }) {
@@ -200,7 +193,7 @@ export function EventChatPanel({ eventId }: { eventId: string }) {
                       <div className={`mb-0.5 text-[10px] font-semibold ${mine ? "text-teal-100" : "text-teal-700 dark:text-teal-400"}`}>
                         {m.sender_name} · {m.sender_role}
                       </div>
-                      <p className="whitespace-pre-wrap break-words" dangerouslySetInnerHTML={{ __html: m.content }} />
+                      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: m.content }} />
                     </div>
                     <span className="mt-0.5 px-1 text-[10px] text-slate-400">
                       {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
@@ -211,20 +204,20 @@ export function EventChatPanel({ eventId }: { eventId: string }) {
             )}
           </div>
 
-          {error && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+          {error && <p className="mt-2 text-xs text-rose-600 [overflow-wrap:anywhere] dark:text-rose-400">{error}</p>}
 
-          <form onSubmit={handleSend} className="mt-3 flex gap-2">
+          <form onSubmit={handleSend} className="mt-3 flex min-w-0 gap-2">
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               maxLength={2000}
               placeholder="Write a message to event members..."
-              className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+              className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
             />
             <MotionButton
               type="submit"
               disabled={sending || !draft.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" /> Send
             </MotionButton>

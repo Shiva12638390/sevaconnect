@@ -6,6 +6,7 @@ from mongomock_motor import AsyncMongoMockClient
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from app.config import get_settings
 from app.dependencies import get_db
 from app.main import create_app
 import app.main as main_module
@@ -412,9 +413,11 @@ async def test_analytics_overview_and_audit_logs_admin_only(client):
 
 
 def test_event_chat_websocket_one_time_ticket_and_member_isolation(temp_upload_dir, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    get_settings.cache_clear()
     mock_client = AsyncMongoMockClient()
     ws_db = mock_client["ngo_vms_ws_test"]
-    asyncio.run(seed_database(ws_db))
+    asyncio.run(seed_database(ws_db, demo_password="Password123!", demo_pin="123456"))
 
     async def _fake_connect():
         return ws_db

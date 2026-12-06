@@ -53,7 +53,7 @@ async def _resolve_target_volunteer(db: AsyncIOMotorDatabase, current_user: dict
     return doc
 
 
-def _format_id_card_entry(vol: dict) -> dict:
+async def _format_id_card_entry(db: AsyncIOMotorDatabase, vol: dict) -> dict:
     token, exp = issue_volunteer_qr_token(vol)
     em = vol.get("emergency_contact") or {}
     return {
@@ -68,7 +68,7 @@ def _format_id_card_entry(vol: dict) -> dict:
         "qr_version": int(vol.get("qr_version", 1)),
         "expires_date": exp.strftime("%Y-%m-%d"),
         "qr_uri": render_qr_data_uri(token),
-        "avatar_uri": load_avatar_data_uri(vol),
+        "avatar_uri": await load_avatar_data_uri(db, vol),
     }
 
 
@@ -81,7 +81,8 @@ async def download_volunteer_id_card_pdf(
     vol = await _resolve_target_volunteer(db, current_user, user_id)
     if vol.get("status") != "approved":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Volunteer must be approved to download ID card.")
-    pdf_bytes = render_volunteer_id_cards_pdf([_format_id_card_entry(vol)])
+    card = await _format_id_card_entry(db, vol)
+    pdf_bytes = render_volunteer_id_cards_pdf([card])
     return _pdf_response(pdf_bytes, f"volunteer-id-{oid_str(vol['_id'])}.pdf")
 
 
@@ -453,7 +454,7 @@ async def download_bulk_id_cards_pdf(
     if not vols:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No approved volunteers matched.")
 
-    cards = [_format_id_card_entry(v) for v in vols]
+    cards = [await _format_id_card_entry(db, v) for v in vols]
     await log_audit(
         db,
         actor_id=oid_str(admin_user["_id"]),

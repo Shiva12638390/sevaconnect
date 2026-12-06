@@ -47,63 +47,100 @@ async def dispatch_email(
     recipient: str,
     subject: str,
     body: str,
+    redact_outbox_body: bool = False,
 ) -> bool:
     settings = get_settings()
-    if settings.SMTP_HOST:
+    provider = (settings.EMAIL_PROVIDER or "auto").strip().lower()
+    stored_body = "[Redacted sensitive authentication message]" if (redact_outbox_body and not settings.is_development) else body
+
+    async def _record(delivery_status: str, error: str | None = None) -> None:
+        await db.message_outbox.insert_one(
+            {
+                "channel": "email",
+                "recipient": recipient,
+                "subject": subject,
+                "body": stored_body,
+                "delivery_status": delivery_status,
+                "error": error[:300] if error else None,
+                "created_at": _utcnow(),
+            }
+        )
+
+    use_resend = (provider in ("auto", "resend")) and bool(settings.RESEND_API_KEY)
+    use_brevo = (provider in ("auto", "brevo")) and bool(settings.BREVO_API_KEY)
+    use_smtp = (provider in ("auto", "smtp")) and bool(settings.SMTP_HOST)
+
+    if use_resend:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
+                    json={
+                        "from": settings.SMTP_FROM,
+                        "to": [recipient],
+                        "subject": subject,
+                        "text": body,
+                    },
+                )
+                resp.raise_for_status()
+            await _record("sent")
+            return True
+        except Exception as exc:
+            await _record("failed", str(exc))
+            return False
+
+    if use_brevo:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers={"api-key": settings.BREVO_API_KEY, "Content-Type": "application/json"},
+                    json={
+                        "sender": {"email": settings.SMTP_FROM, "name": "SevaConnect"},
+                        "to": [{"email": recipient}],
+                        "subject": subject,
+                        "textContent": body,
+                    },
+                )
+                resp.raise_for_status()
+            await _record("sent")
+            return True
+        except Exception as exc:
+            await _record("failed", str(exc))
+            return False
+
+    if use_smtp:
         msg = EmailMessage()
         msg["From"] = settings.SMTP_FROM
         msg["To"] = recipient
         msg["Subject"] = subject
         msg.set_content(body)
         try:
+            use_tls = int(settings.SMTP_PORT) == 465
             await aiosmtplib.send(
                 msg,
                 hostname=settings.SMTP_HOST,
                 port=settings.SMTP_PORT,
                 username=settings.SMTP_USER or None,
                 password=settings.SMTP_PASSWORD or None,
-                start_tls=True,
+                use_tls=use_tls,
+                start_tls=not use_tls,
                 timeout=10,
             )
-            await db.message_outbox.insert_one(
-                {
-                    "channel": "email",
-                    "recipient": recipient,
-                    "subject": subject,
-                    "body": body,
-                    "delivery_status": "sent",
-                    "error": None,
-                    "created_at": _utcnow(),
-                }
-            )
+            await _record("sent")
             return True
         except Exception as exc:
-            await db.message_outbox.insert_one(
-                {
-                    "channel": "email",
-                    "recipient": recipient,
-                    "subject": subject,
-                    "body": body,
-                    "delivery_status": "failed",
-                    "error": str(exc)[:300],
-                    "created_at": _utcnow(),
-                }
-            )
+            await _record("failed", str(exc))
             return False
 
-    # Dev outbox simulation when SMTP is unconfigured
-    await db.message_outbox.insert_one(
-        {
-            "channel": "email",
-            "recipient": recipient,
-            "subject": subject,
-            "body": body,
-            "delivery_status": "simulated",
-            "error": None,
-            "created_at": _utcnow(),
-        }
-    )
-    return True
+    # Dev outbox simulation is strictly restricted to development mode
+    if settings.is_development:
+        await _record("simulated")
+        return True
+
+    await _record("unconfigured", "Transactional email provider is not configured for non-development environment.")
+    return False
 
 
 async def dispatch_sms(
@@ -149,18 +186,32 @@ async def dispatch_sms(
             )
             return False
 
+    if settings.is_development:
+        await db.message_outbox.insert_one(
+            {
+                "channel": "sms",
+                "recipient": recipient_phone,
+                "subject": "SMS Dispatch",
+                "body": body,
+                "delivery_status": "simulated",
+                "error": None,
+                "created_at": _utcnow(),
+            }
+        )
+        return True
+
     await db.message_outbox.insert_one(
         {
             "channel": "sms",
             "recipient": recipient_phone,
             "subject": "SMS Dispatch",
             "body": body,
-            "delivery_status": "simulated",
-            "error": None,
+            "delivery_status": "unconfigured",
+            "error": "SMS webhook is not configured.",
             "created_at": _utcnow(),
         }
     )
-    return True
+    return False
 
 
 async def dispatch_web_push(
@@ -216,7 +267,7 @@ async def dispatch_web_push(
                         "created_at": _utcnow(),
                     }
                 )
-        else:
+        elif settings.is_development:
             delivered += 1
             await db.message_outbox.insert_one(
                 {

@@ -1,8 +1,11 @@
 import React, { useEffect, useId, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, FileCheck2, KeyRound, ShieldAlert, ShieldCheck, Upload } from "lucide-react";
-import { apiFetch, ApiError, fetchPrivateBlobUrl } from "../../api/client";
+import { useNavigate } from "react-router-dom";
+import { CheckCircle2, Eye, EyeOff, FileCheck2, KeyRound, ShieldAlert, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { apiFetch, ApiError, clearStoredTokens, fetchPrivateBlobUrl } from "../../api/client";
 import { AnimatedCard, PageTransition } from "../../components/motion/MotionPrimitives";
+import { ConfirmDialog } from "../../components/shared/ConfirmDialog";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { clearOfflineQr } from "../../lib/offlineDb";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
@@ -27,6 +30,7 @@ const RADIUS_ITEMS = [
 
 export function ProfilePage() {
   const { user, refreshUser } = useAuth();
+  const navigate = useNavigate();
 
   const fullNameId = useId();
   const phoneId = useId();
@@ -40,6 +44,8 @@ export function ProfilePage() {
   const emPhoneId = useId();
   const currentSecretId = useId();
   const newPinId = useId();
+  const deleteConfirmId = useId();
+  const deletePasswordId = useId();
 
   const [fullName, setFullName] = useState(user?.full_name || "");
   const [phone, setPhone] = useState(user?.phone || "");
@@ -66,6 +72,10 @@ export function ProfilePage() {
   const [pinError, setPinError] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
@@ -196,6 +206,31 @@ export function ProfilePage() {
       setErr(error instanceof ApiError ? error.message : "Could not update QR PIN.");
     } finally {
       setSavingPin(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setErr("");
+    setMsg("");
+    setDeletingAccount(true);
+    try {
+      await apiFetch("/volunteers/me/delete-account", {
+        method: "POST",
+        body: JSON.stringify({
+          confirm_text: deleteConfirmText.trim(),
+          current_password: deletePassword || undefined
+        })
+      });
+      clearStoredTokens();
+      await clearOfflineQr().catch(() => {});
+      setDeleteDialogOpen(false);
+      navigate("/");
+      window.location.reload();
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Could not delete your account.");
+      setDeleteDialogOpen(false);
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -487,7 +522,7 @@ export function ProfilePage() {
                   <span>Private ID Verification Document</span>
                 </CardTitle>
                 <CardDescription>
-                  Stored in private server storage (JPG/PNG/WebP/PDF, max 5 MB). Accessible only by you and NGO Admins.
+                  Stored in private database storage (JPG/PNG/WebP/PDF, max 5 MB). Accessible only by you and NGO Admins.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4">
@@ -580,7 +615,7 @@ export function ProfilePage() {
                           setPin(e.target.value);
                           setPinError("");
                         }}
-                        placeholder="e.g. 123456"
+                        placeholder="Enter 6–12 digit PIN"
                         className="pr-11 text-xs"
                       />
                       <button
@@ -603,6 +638,70 @@ export function ProfilePage() {
             </Card>
           </AnimatedCard>
         </div>
+
+        {/* Privacy & Account Data Deletion */}
+        <AnimatedCard delay={0.12}>
+          <Card className="border-rose-200 dark:border-rose-900/60">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-rose-700 dark:text-rose-400">
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                <span>Delete My Account &amp; Personal Data</span>
+              </CardTitle>
+              <CardDescription>
+                Permanently delete your profile, uploaded ID documents, avatar, sessions, pending applications, and notification tokens. This cannot be undone.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-4">
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <Label htmlFor={deleteConfirmId} requiredMark>
+                    Type DELETE to confirm
+                  </Label>
+                  <Input
+                    id={deleteConfirmId}
+                    autoComplete="off"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="DELETE"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <Label htmlFor={deletePasswordId}>
+                    Current Password (required for password accounts)
+                  </Label>
+                  <Input
+                    id={deletePasswordId}
+                    type="password"
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="Enter your password"
+                  />
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteConfirmText.trim().toUpperCase() !== "DELETE"}
+                onClick={() => setDeleteDialogOpen(true)}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete My Account
+              </Button>
+            </CardContent>
+          </Card>
+        </AnimatedCard>
+
+        <ConfirmDialog
+          open={deleteDialogOpen}
+          title="Permanently delete account?"
+          description="Your SevaConnect profile, uploaded ID documents, avatar, active sessions, and future shift spots will be permanently removed."
+          confirmLabel="Yes, Delete Forever"
+          destructive
+          loading={deletingAccount}
+          onConfirm={handleDeleteAccount}
+          onCancel={() => setDeleteDialogOpen(false)}
+        />
       </div>
     </PageTransition>
   );

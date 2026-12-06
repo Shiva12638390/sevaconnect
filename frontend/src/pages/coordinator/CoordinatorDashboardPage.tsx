@@ -54,7 +54,7 @@ export function CoordinatorDashboardPage() {
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                to="/coordinator/scan"
+                to="/scanner"
                 className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-card px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <QrCode className="h-4 w-4 text-teal-600 dark:text-teal-400" />
@@ -109,7 +109,7 @@ export function CoordinatorDashboardPage() {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
             <CardTitle className="text-base">Your Assigned Events</CardTitle>
             <Link
-              to="/coordinator/attendance"
+              to="/attendance"
               className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
             >
               <Clock className="h-3.5 w-3.5" />

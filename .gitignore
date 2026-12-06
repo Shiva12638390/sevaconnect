@@ -2,19 +2,25 @@
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
 *.pem
 *.key
 *.crt
 *credentials*.json
 *service-account*.json
 
-# Private uploaded files
+# Private uploaded files (dev legacy local dir)
 backend/storage/uploads/
 storage/uploads/
+uploads/
 
 # Python
 backend/.venv/
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -23,11 +29,20 @@ __pycache__/
 htmlcov/
 
 # Node / Frontend
+node_modules/
 frontend/node_modules/
+dist/
 frontend/dist/
 frontend/dev-dist/
 frontend/.vite/
 *.local
+
+# Agent runtime caches (preserve workspace skills in .agent/skills/)
+.agent/*
+!.agent/skills/
+.agent/**/.cache/
+.agent/**/*.tmp
+.agent/**/*.log
 
 # Logs & OS
 *.log

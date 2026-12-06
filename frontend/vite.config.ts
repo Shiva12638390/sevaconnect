@@ -47,11 +47,18 @@ export default defineConfig({
         target: "http://127.0.0.1:8000",
         changeOrigin: true
       },
+      "/health": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: true
+      },
       "/ws": {
         target: "ws://127.0.0.1:8000",
         ws: true
       }
     }
+  },
+  esbuild: {
+    pure: ["console.log", "console.debug"]
   },
   build: {
     // three@0.134.0 (used only by lazy VantaDotsBg on Landing hero scroll) is ~614 kB minified

@@ -982,7 +982,13 @@ export function LandingPage() {
                 Empowering local NGO chapters and field volunteers with reliable shift coordination and verified hours.
               </p>
             </div>
-            <div className="flex flex-wrap gap-6 text-xs text-slate-200">
+            <div className="flex flex-wrap items-center gap-5 text-xs text-slate-200">
+              <Link to="/privacy" className="hover:text-white hover:underline">
+                Privacy Policy
+              </Link>
+              <Link to="/terms" className="hover:text-white hover:underline">
+                Terms of Service
+              </Link>
               <a href="mailto:hello@sevaconnect.org" className="inline-flex items-center gap-1.5 hover:text-white hover:underline">
                 <Mail className="h-3.5 w-3.5 text-teal-300" /> hello@sevaconnect.org
               </a>

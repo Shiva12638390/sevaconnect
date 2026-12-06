@@ -44,6 +44,7 @@ export function RegisterPage() {
   const emRelId = useId();
   const emPhoneId = useId();
   const idUploadId = useId();
+  const termsId = useId();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -61,6 +62,7 @@ export function RegisterPage() {
   const [emergencyRelation, setEmergencyRelation] = useState("");
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [idFile, setIdFile] = useState<File | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -86,7 +88,8 @@ export function RegisterPage() {
       city,
       pincode,
       address,
-      emergencyPhone
+      emergencyPhone,
+      acceptedTerms
     });
     setFieldErrors(check.errors);
     if (!check.valid) {
@@ -107,6 +110,7 @@ export function RegisterPage() {
         skills,
         languages,
         availability: { days, slots },
+        accepted_terms: true,
         emergency_contact: {
           name: emergencyName.trim(),
           relation: emergencyRelation.trim(),
@@ -460,6 +464,45 @@ export function RegisterPage() {
                       className="w-full min-w-0 text-xs file:mr-3 file:rounded-full file:border-0 file:bg-secondary file:px-3 file:py-1 file:text-xs file:font-semibold file:text-secondary-foreground"
                     />
                   </div>
+                </div>
+
+                <div className="min-w-0 rounded-2xl border border-border bg-muted/30 p-3.5">
+                  <label htmlFor={termsId} className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-foreground/90">
+                    <input
+                      id={termsId}
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      onChange={(e) => {
+                        setAcceptedTerms(e.target.checked);
+                        clearFieldError("acceptedTerms");
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-input text-primary focus:ring-2 focus:ring-ring"
+                    />
+                    <span>
+                      I have read and agree to the{" "}
+                      <Link
+                        to="/privacy"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        Privacy Policy
+                      </Link>{" "}
+                      and{" "}
+                      <Link
+                        to="/terms"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        Terms of Service
+                      </Link>
+                      .
+                    </span>
+                  </label>
+                  {fieldErrors.acceptedTerms && (
+                    <p className="mt-1.5 text-[11px] font-medium text-destructive">{fieldErrors.acceptedTerms}</p>
+                  )}
                 </div>
               </section>
 

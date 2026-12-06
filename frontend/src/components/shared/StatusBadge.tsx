@@ -17,7 +17,9 @@ export function StatusBadge({ value }: { value: string }) {
 
   const cls = styles[norm] || "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${cls}`}>
+    <span
+      className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${cls}`}
+    >
       {value.replace(/_/g, " ")}
     </span>
   );

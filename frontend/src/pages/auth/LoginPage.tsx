@@ -159,14 +159,6 @@ export function LoginPage() {
     }
   }, [googleClientId]);
 
-  const quickFill = (demoEmail: string) => {
-    if (!import.meta.env.DEV) return;
-    setEmail(demoEmail);
-    setPassword("Password123!");
-    setFieldErrors({});
-    setError("");
-  };
-
   return (
     <PageTransition>
       <div className="mx-auto grid w-full min-w-0 max-w-5xl items-start gap-8 py-4 sm:py-8 lg:grid-cols-12 lg:items-center">
@@ -294,7 +286,7 @@ export function LoginPage() {
                         setEmail(e.target.value);
                         if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: "" }));
                       }}
-                      placeholder="priya.sharma@example.org"
+                      placeholder="you@example.org"
                       className="pl-9"
                     />
                   </div>
@@ -387,7 +379,7 @@ export function LoginPage() {
                         setQrPin(e.target.value);
                         if (fieldErrors.qrPin) setFieldErrors((p) => ({ ...p, qrPin: "" }));
                       }}
-                      placeholder="e.g. 123456"
+                      placeholder="Enter 6-digit PIN"
                       className="pr-11"
                     />
                     <button
@@ -446,45 +438,9 @@ export function LoginPage() {
               </form>
             )}
 
-            {googleClientId ? (
+            {googleClientId && (
               <div className="mt-4 flex w-full min-w-0 justify-center overflow-hidden">
                 <div ref={googleBtnRef} className="max-w-full" />
-              </div>
-            ) : (
-              <div className="mt-4 rounded-xl border border-dashed border-border px-3 py-2 text-center text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                Google Sign-In activates automatically once <code>VITE_GOOGLE_CLIENT_ID</code> &amp;{" "}
-                <code>GOOGLE_CLIENT_ID</code> are set.
-              </div>
-            )}
-
-            {import.meta.env.DEV && (
-              <div className="mt-5 border-t border-border pt-4">
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Seeded Demo Quick Fill (Password123!)
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => quickFill("admin@sevaconnect.org")}
-                    className="min-h-[38px] truncate rounded-xl border border-border bg-card px-2 py-1.5 font-medium hover:bg-muted"
-                  >
-                    Admin
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickFill("coord.north@sevaconnect.org")}
-                    className="min-h-[38px] truncate rounded-xl border border-border bg-card px-2 py-1.5 font-medium hover:bg-muted"
-                  >
-                    Coordinator
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickFill("priya.sharma@example.org")}
-                    className="min-h-[38px] truncate rounded-xl border border-border bg-card px-2 py-1.5 font-medium hover:bg-muted"
-                  >
-                    Volunteer
-                  </button>
-                </div>
               </div>
             )}
 

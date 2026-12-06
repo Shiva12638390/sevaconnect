@@ -32,7 +32,7 @@ import { subscribeToNearbyPush } from "../../lib/push";
 import { NotificationItem } from "../../types";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, logout } = useAuth();
+  const { user, wakingServer, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -327,6 +327,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
+      {wakingServer && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print border-b border-teal-300/70 bg-teal-50 px-4 py-2 text-center text-xs font-medium text-teal-950 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-100"
+        >
+          Waking up the server… Free-tier hosting may take up to 30 seconds after inactivity.
+        </div>
+      )}
+
       {isLandingRoute ? (
         <main id="main-content" className="min-w-0">
           {children}
@@ -401,6 +411,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {children}
           </main>
         </div>
+      )}
+
+      {!isLandingRoute && (
+        <footer className="no-print border-t border-border bg-card/50 px-4 py-4 text-xs text-muted-foreground sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <span>SevaConnect NGO Volunteer Portal</span>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link to="/privacy" className="hover:text-foreground hover:underline">
+                Privacy Policy
+              </Link>
+              <Link to="/terms" className="hover:text-foreground hover:underline">
+                Terms of Service
+              </Link>
+            </div>
+          </div>
+        </footer>
       )}
 
       {user && (

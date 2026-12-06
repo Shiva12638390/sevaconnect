@@ -1,6 +1,8 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
+import { RouteTransitionOverlay } from "./components/motion/RouteTransitionOverlay";
+import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { UserRole } from "./types";
@@ -80,25 +82,39 @@ const AdminDashboardPage = lazy(() =>
 const AdminVolunteersPage = lazy(() =>
   import("./pages/admin/AdminVolunteersPage").then((m) => ({ default: m.AdminVolunteersPage }))
 );
+const PrivacyPolicyPage = lazy(() =>
+  import("./pages/public/PrivacyPolicyPage").then((m) => ({ default: m.PrivacyPolicyPage }))
+);
+const TermsPage = lazy(() =>
+  import("./pages/public/TermsPage").then((m) => ({ default: m.TermsPage }))
+);
+const NotFoundPage = lazy(() =>
+  import("./pages/public/NotFoundPage").then((m) => ({ default: m.NotFoundPage }))
+);
 
-function RouteLoader() {
+function RouteLoader({ wakingServer = false }: { wakingServer?: boolean }) {
   return (
     <div
       role="status"
       aria-label="Loading view"
-      className="flex min-h-[45vh] items-center justify-center p-8 text-sm font-medium text-muted-foreground"
+      className="flex min-h-[45vh] flex-col items-center justify-center gap-2 p-8 text-center text-sm font-medium text-muted-foreground"
     >
       <div className="flex items-center gap-3">
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-primary" />
-        <span>Loading SevaConnect…</span>
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-teal-600" />
+        <span>{wakingServer ? "Waking up the server…" : "Loading SevaConnect…"}</span>
       </div>
+      {wakingServer && (
+        <p className="max-w-xs text-xs text-muted-foreground/80">
+          Free-tier backend instances sleep when idle and usually respond within 20–30 seconds.
+        </p>
+      )}
     </div>
   );
 }
 
 function HomeRedirect() {
-  const { user, loading } = useAuth();
-  if (loading) return <RouteLoader />;
+  const { user, loading, wakingServer } = useAuth();
+  if (loading) return <RouteLoader wakingServer={wakingServer} />;
   if (!user) return <LandingPage />;
   if (user.role === "admin") return <Navigate to="/admin" replace />;
   if (user.role === "coordinator") return <Navigate to="/coordinator" replace />;
@@ -112,8 +128,8 @@ function ProtectedRoute({
   children: React.ReactNode;
   roles?: UserRole[];
 }) {
-  const { user, loading } = useAuth();
-  if (loading) return <RouteLoader />;
+  const { user, loading, wakingServer } = useAuth();
+  if (loading) return <RouteLoader wakingServer={wakingServer} />;
   if (!user) return <Navigate to="/login" replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
   return <>{children}</>;
@@ -258,19 +274,24 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route path="/privacy" element={<PrivacyPolicyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 
   return (
-    <Suspense fallback={<RouteLoader />}>
-      {isLandingRoute ? (
-        routeElements
-      ) : (
-        <DashboardMotionShell locationKey={location.pathname}>
-          {routeElements}
-        </DashboardMotionShell>
-      )}
-    </Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={<RouteLoader />}>
+        {isLandingRoute ? (
+          routeElements
+        ) : (
+          <DashboardMotionShell locationKey={location.pathname}>
+            {routeElements}
+          </DashboardMotionShell>
+        )}
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 
@@ -279,6 +300,7 @@ export function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
+          <RouteTransitionOverlay />
           <AppShell>
             <AppRoutes />
           </AppShell>

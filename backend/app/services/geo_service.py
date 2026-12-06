@@ -39,6 +39,7 @@ PINCODE_COORDS: dict[str, tuple[float, float, str]] = {
     "411001": (18.5204, 73.8567, "Pune"),
     "560001": (12.9716, 77.5946, "Bengaluru"),
     "560034": (12.9279, 77.6271, "Koramangala, Bengaluru"),
+    "560077": (13.0623, 77.6416, "Bengaluru"),
     "560100": (12.8452, 77.6602, "Electronic City, Bengaluru"),
     "500001": (17.3850, 78.4867, "Hyderabad"),
     "600001": (13.0827, 80.2707, "Chennai"),

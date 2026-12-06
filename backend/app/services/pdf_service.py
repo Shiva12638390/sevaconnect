@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, select_autoescape
+from motor.motor_asyncio import AsyncIOMotorDatabase
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
 from app.config import get_settings
-from app.services.file_service import resolve_private_file_path
+from app.services.file_service import read_private_upload_bytes
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
@@ -37,13 +38,13 @@ def _logo_data_uri() -> str:
     return f"data:image/svg+xml;base64,{b64}"
 
 
-def load_avatar_data_uri(user_doc: dict) -> str:
+async def load_avatar_data_uri(db: AsyncIOMotorDatabase, user_doc: dict) -> str:
     photo = user_doc.get("photo_file")
     if not photo:
         return ""
     try:
-        p = resolve_private_file_path(photo)
-        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        raw = await read_private_upload_bytes(db, photo)
+        b64 = base64.b64encode(raw).decode("ascii")
         return f"data:{photo.get('mime_type', 'image/png')};base64,{b64}"
     except Exception:
         return ""

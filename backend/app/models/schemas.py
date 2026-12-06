@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import re
 from typing import Any, Literal
 from bson import ObjectId
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.services.security import PIN_PATTERN, validate_password_strength
 
@@ -150,6 +150,8 @@ class NotificationPrefs(BaseModel):
 
 # ---------------- Auth Schemas ----------------
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=2, max_length=120)
@@ -165,6 +167,14 @@ class RegisterRequest(BaseModel):
     lng: float | None = Field(default=None, ge=-180, le=180)
     alert_radius_km: int = Field(default=25, ge=5, le=100)
     preferred_language: LanguageCode = "en"
+    accepted_terms: bool = True
+
+    @field_validator("accepted_terms")
+    @classmethod
+    def check_terms_accepted(cls, v: bool) -> bool:
+        if v is not True:
+            raise ValueError("You must accept the Privacy Policy and Terms of Service.")
+        return v
 
     @field_validator("password")
     @classmethod
@@ -218,19 +228,27 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
 class GoogleAuthRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id_token: str = Field(min_length=10)
 
 
 class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: EmailStr
 
 
 class ResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     token: str = Field(min_length=16, max_length=256)
     new_password: str = Field(min_length=8, max_length=128)
 
@@ -266,6 +284,20 @@ class QrPinUpdateRequest(BaseModel):
         if not PIN_PATTERN.fullmatch(cleaned):
             raise ValueError("QR PIN must be 6 to 12 numeric digits.")
         return cleaned
+
+
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm_text: str = Field(min_length=1, max_length=32)
+    current_password: str | None = Field(default=None, max_length=128)
+
+    @field_validator("confirm_text")
+    @classmethod
+    def check_delete_phrase(cls, v: str) -> str:
+        if _clean_text(v).upper() != "DELETE":
+            raise ValueError("Type DELETE to confirm account deletion.")
+        return "DELETE"
 
 
 # ---------------- Volunteer / User Schemas ----------------
@@ -590,6 +622,20 @@ class QrLoginRequest(BaseModel):
         if not PIN_PATTERN.fullmatch(cleaned):
             raise ValueError("QR PIN must be 6 to 12 numeric digits.")
         return cleaned
+
+
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm_text: str = Field(min_length=1, max_length=32)
+    current_password: str | None = Field(default=None, max_length=128)
+
+    @field_validator("confirm_text")
+    @classmethod
+    def check_delete_phrase(cls, v: str) -> str:
+        if _clean_text(v).upper() != "DELETE":
+            raise ValueError("Type DELETE to confirm account deletion.")
+        return "DELETE"
 
 
 class VolunteerQrScanRequest(BaseModel):

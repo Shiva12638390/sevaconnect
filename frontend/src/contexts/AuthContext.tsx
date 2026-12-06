@@ -1,11 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens } from "../api/client";
+import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens, subscribeSlowServer } from "../api/client";
 import { clearOfflineQr } from "../lib/offlineDb";
 import { User } from "../types";
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  wakingServer: boolean;
   login: (email: string, password: string) => Promise<User>;
   loginWithGoogle: (idToken: string) => Promise<User>;
   loginWithQr: (qrToken: string, pin: string) => Promise<User>;
@@ -19,6 +20,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [wakingServer, setWakingServer] = useState(false);
+
+  useEffect(() => {
+    return subscribeSlowServer(setWakingServer);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     const { accessToken } = getStoredTokens();
@@ -106,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, loginWithGoogle, loginWithQr, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, wakingServer, login, loginWithGoogle, loginWithQr, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

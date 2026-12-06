@@ -85,7 +85,7 @@ export function AdminDashboardPage() {
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                to="/admin/analytics"
+                to="/analytics"
                 className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-card px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <BarChart3 className="h-4 w-4 text-teal-600 dark:text-teal-400" />

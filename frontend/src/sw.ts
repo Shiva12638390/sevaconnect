@@ -2,7 +2,7 @@
 import { clientsClaim } from "workbox-core";
 import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
-import { NetworkFirst } from "workbox-strategies";
+import { NetworkOnly } from "workbox-strategies";
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -12,14 +12,16 @@ clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST || []);
 
-// Network-first runtime cache for read-only public event & nearby queries
+// Never cache API calls, health probes, WebSockets, or authenticated requests in runtime SW caches
 registerRoute(
   ({ url, request }) =>
-    request.method === "GET" &&
-    (url.pathname.startsWith("/api/events") || url.pathname === "/api/health"),
-  new NetworkFirst({
-    cacheName: "api-events-cache"
-  })
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/api" ||
+    url.pathname === "/health" ||
+    url.pathname.startsWith("/ws/") ||
+    request.headers.has("authorization") ||
+    url.hostname !== self.location.hostname,
+  new NetworkOnly()
 );
 
 // Web Push listener for nearby-event and application alerts

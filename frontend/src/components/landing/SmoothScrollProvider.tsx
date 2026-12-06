@@ -3,7 +3,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ReactLenis, useLenis } from "lenis/react";
 import type { LenisRef } from "lenis/react";
-import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
+import { useLowPowerDevice, usePrefersReducedMotion } from "./usePrefersReducedMotion";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -17,13 +17,15 @@ function LenisScrollTriggerBridge() {
 export function SmoothScrollProvider({ children }: { children: React.ReactNode }) {
   const lenisRef = useRef<LenisRef | null>(null);
   const reducedMotion = usePrefersReducedMotion();
+  const lowPower = useLowPowerDevice();
+  const disabled = reducedMotion || lowPower;
 
   useEffect(() => {
-    if (reducedMotion) return;
+    if (disabled) return;
 
     const lenis = lenisRef.current?.lenis;
-    const onLenisScroll = () => ScrollTrigger.update();
-    lenis?.on("scroll", onLenisScroll);
+    const onScroll = () => ScrollTrigger.update();
+    lenis?.on("scroll", onScroll);
 
     function update(time: number) {
       lenisRef.current?.lenis?.raf(time * 1000);
@@ -33,12 +35,12 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
     gsap.ticker.lagSmoothing(0);
 
     return () => {
-      lenis?.off("scroll", onLenisScroll);
+      lenis?.off("scroll", onScroll);
       gsap.ticker.remove(update);
     };
-  }, [reducedMotion]);
+  }, [disabled]);
 
-  if (reducedMotion) {
+  if (disabled) {
     return <>{children}</>;
   }
 

@@ -1,9 +1,15 @@
 import io
 import os
+import re
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+
+from bson import Binary, ObjectId
 from fastapi import HTTPException, UploadFile, status
+from motor.motor_asyncio import AsyncIOMotorDatabase, AsyncIOMotorGridFSBucket
 from PIL import Image, UnidentifiedImageError
+from pymongo.database import Database as PyMongoDatabase
 
 from app.config import get_settings
 
@@ -21,6 +27,16 @@ AVATAR_ALLOWED_TYPES = {
     ".png": "image/png",
     ".webp": "image/webp",
 }
+
+GRIDFS_CHUNK_SIZE = 261120  # 255 KiB default GridFS chunk size
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _is_motor_database(db: AsyncIOMotorDatabase) -> bool:
+    return isinstance(getattr(db, "delegate", None), PyMongoDatabase)
 
 
 def _detect_magic_mime(data: bytes) -> str | None:
@@ -73,14 +89,89 @@ async def _read_bounded(upload: UploadFile, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
+def sanitize_download_filename(name: str, fallback: str = "document") -> str:
+    base = os.path.basename(name or fallback)
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    return (cleaned or fallback)[:120]
+
+
+async def _gridfs_upload_bytes(
+    db: AsyncIOMotorDatabase,
+    *,
+    filename: str,
+    data: bytes,
+    metadata: dict,
+) -> ObjectId:
+    if _is_motor_database(db):
+        bucket = AsyncIOMotorGridFSBucket(db)
+        return await bucket.upload_from_stream(filename, io.BytesIO(data), metadata=metadata)
+
+    # Compatible GridFS fs.files / fs.chunks storage for in-memory mongomock-motor tests
+    file_id = ObjectId()
+    await db["fs.files"].insert_one(
+        {
+            "_id": file_id,
+            "filename": filename,
+            "length": len(data),
+            "chunkSize": GRIDFS_CHUNK_SIZE,
+            "uploadDate": _utcnow(),
+            "metadata": metadata,
+        }
+    )
+    chunk_docs = []
+    for n, offset in enumerate(range(0, max(1, len(data)), GRIDFS_CHUNK_SIZE)):
+        chunk_docs.append(
+            {
+                "files_id": file_id,
+                "n": n,
+                "data": Binary(data[offset : offset + GRIDFS_CHUNK_SIZE]),
+            }
+        )
+    if chunk_docs:
+        await db["fs.chunks"].insert_many(chunk_docs)
+    return file_id
+
+
+async def _gridfs_download_bytes(db: AsyncIOMotorDatabase, file_id: ObjectId) -> bytes | None:
+    if _is_motor_database(db):
+        bucket = AsyncIOMotorGridFSBucket(db)
+        buf = io.BytesIO()
+        try:
+            await bucket.download_to_stream(file_id, buf)
+            return buf.getvalue()
+        except Exception:
+            return None
+
+    file_doc = await db["fs.files"].find_one({"_id": file_id})
+    if not file_doc:
+        return None
+    chunks = await db["fs.chunks"].find({"files_id": file_id}).sort("n", 1).to_list(length=5000)
+    return b"".join(bytes(c["data"]) for c in chunks)
+
+
+async def _gridfs_delete(db: AsyncIOMotorDatabase, file_id: ObjectId) -> None:
+    if _is_motor_database(db):
+        bucket = AsyncIOMotorGridFSBucket(db)
+        try:
+            await bucket.delete(file_id)
+        except Exception:
+            pass
+        return
+
+    await db["fs.files"].delete_one({"_id": file_id})
+    await db["fs.chunks"].delete_many({"files_id": file_id})
+
+
 async def save_private_upload(
+    db: AsyncIOMotorDatabase,
     upload: UploadFile,
     *,
     category: str,
     allow_pdf: bool,
     max_mb: int,
+    owner_id: str | None = None,
 ) -> dict:
-    settings = get_settings()
+    """Validate uploaded image/PDF via magic bytes + Pillow re-encoding and store durably in MongoDB GridFS."""
     allowed_map = ID_ALLOWED_TYPES if allow_pdf else AVATAR_ALLOWED_TYPES
 
     original_name = os.path.basename(upload.filename or "file")
@@ -106,16 +197,22 @@ async def save_private_upload(
     else:
         final_bytes = raw_bytes
 
-    category_dir = (settings.upload_root_path / category).resolve()
-    category_dir.mkdir(parents=True, exist_ok=True)
-
     stored_name = f"{uuid.uuid4().hex}{ext}"
-    dest = (category_dir / stored_name).resolve()
-    if not dest.is_relative_to(category_dir):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid upload path.")
+    file_oid = await _gridfs_upload_bytes(
+        db,
+        filename=f"{category}/{stored_name}",
+        data=final_bytes,
+        metadata={
+            "category": category,
+            "mime_type": detected_mime,
+            "original_name": original_name[:120],
+            "owner_id": owner_id,
+        },
+    )
 
-    dest.write_bytes(final_bytes)
     return {
+        "storage": "gridfs",
+        "file_id": str(file_oid),
         "category": category,
         "stored_name": stored_name,
         "original_name": original_name[:120],
@@ -124,14 +221,53 @@ async def save_private_upload(
     }
 
 
-def resolve_private_file_path(file_meta: dict) -> Path:
+def _resolve_legacy_local_path(file_meta: dict) -> Path | None:
     settings = get_settings()
     category = str(file_meta.get("category", ""))
     stored_name = str(file_meta.get("stored_name", ""))
     if category not in ("id_documents", "avatars") or "/" in stored_name or "\\" in stored_name or ".." in stored_name:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+        return None
     base_dir = (settings.upload_root_path / category).resolve()
     target = (base_dir / stored_name).resolve()
-    if not target.is_relative_to(base_dir) or not target.is_file():
+    if target.is_relative_to(base_dir) and target.is_file():
+        return target
+    return None
+
+
+async def read_private_upload_bytes(db: AsyncIOMotorDatabase, file_meta: dict) -> bytes:
+    if not file_meta:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
-    return target
+
+    raw_file_id = file_meta.get("file_id")
+    if raw_file_id:
+        try:
+            file_oid = ObjectId(str(raw_file_id))
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.") from exc
+        data = await _gridfs_download_bytes(db, file_oid)
+        if data is not None:
+            return data
+
+    # Legacy local-disk fallback (if upgrading existing records created before GridFS migration)
+    legacy_path = _resolve_legacy_local_path(file_meta)
+    if legacy_path is not None:
+        return legacy_path.read_bytes()
+
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+
+
+async def delete_private_upload(db: AsyncIOMotorDatabase, file_meta: dict | None) -> None:
+    if not file_meta:
+        return
+    raw_file_id = file_meta.get("file_id")
+    if raw_file_id:
+        try:
+            await _gridfs_delete(db, ObjectId(str(raw_file_id)))
+        except Exception:
+            pass
+    legacy_path = _resolve_legacy_local_path(file_meta)
+    if legacy_path is not None:
+        try:
+            legacy_path.unlink(missing_ok=True)
+        except Exception:
+            pass

@@ -1,20 +1,75 @@
-"""Idempotent Phase 1 seed script: 1 Admin, 2 Coordinators, 20 Volunteers, 8 Events, and Shifts."""
+"""Dev-only idempotent sample seed script: 1 Admin, 2 Coordinators, 20 Volunteers, 8 Events, and Shifts.
+
+Refuses to run unless ENV=development and requires explicit DEV_SEED_PASSWORD / DEV_SEED_PIN
+(never hardcoding demo passwords in application code).
+"""
 import asyncio
+import os
+import sys
 from datetime import datetime, timedelta, timezone
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from app.config import get_settings
 from app.database import close_mongo_connection, connect_to_mongo
 from app.services.geo_service import make_geojson_point
-from app.services.security import hash_secret
+from app.services.security import hash_secret, validate_password_strength, validate_qr_pin
 
-DEMO_PASSWORD = "Password123!"
-DEMO_PIN = "123456"
+SEEDED_DEMO_EMAILS: tuple[str, ...] = (
+    "admin@sevaconnect.org",
+    "coord.north@sevaconnect.org",
+    "coord.west@sevaconnect.org",
+    "priya.sharma@example.org",
+    "rohan.gupta@example.org",
+    "ananya.iyer@example.org",
+    "vikram.singh@example.org",
+    "neha.kapoor@example.org",
+    "siddharth.joshi@example.org",
+    "fatima.khan@example.org",
+    "aditya.mehta@example.org",
+    "pooja.patel@example.org",
+    "karan.malhotra@example.org",
+    "sneha.kulkarni@example.org",
+    "rahul.nair@example.org",
+    "divya.menon@example.org",
+    "arvind.rao@example.org",
+    "ishita.banerjee@example.org",
+    "nikhil.chawla@example.org",
+    "tanya.verma@example.org",
+    "harsh.vardhan@example.org",
+    "zoya.ali@example.org",
+    "manoj.tiwari@example.org",
+)
+
+SEEDED_DEMO_EVENT_TITLES: tuple[str, ...] = (
+    "Weekend Literacy & STEM Camp",
+    "South Delhi Community Health & Eye Checkup",
+    "Yamuna Riverbank Tree Plantation Drive",
+    "Zero-Hunger Community Kitchen & Meal Pack",
+    "Bandra Beach Coastal Cleanup",
+    "Women Digital Skills & Microfinance Clinic",
+    "Bengaluru Urban Lake Restoration",
+    "Emergency Flood Preparedness Drill",
+)
 
 
-async def ensure_demo_extras(db: AsyncIOMotorDatabase) -> dict:
+def _assert_dev_seed_allowed() -> None:
+    settings = get_settings()
+    env_name = (os.getenv("ENV") or settings.ENV or "").strip().lower()
+    if env_name != "development":
+        raise RuntimeError(
+            f"Refusing to execute dev seed in ENV={env_name!r}. "
+            "seed.py is dev-only and requires ENV=development."
+        )
+
+
+async def ensure_demo_extras(db: AsyncIOMotorDatabase, *, demo_pin: str | None = None) -> dict:
     """Idempotently ensure Phase 2-4 sample attendance, announcements, feedback, QR PINs, and badges."""
+    _assert_dev_seed_allowed()
+    resolved_pin = (demo_pin or os.getenv("DEV_SEED_PIN") or "").strip()
+    if resolved_pin and not validate_qr_pin(resolved_pin):
+        raise ValueError("DEV_SEED_PIN must be 6-12 numeric digits.")
     now = datetime.now(timezone.utc)
-    pin_hash = hash_secret(DEMO_PIN)
+    pin_hash = hash_secret(resolved_pin) if resolved_pin else None
 
     # Backfill default QR metadata on legacy records missing qr_pin_hash
     await db.users.update_many(
@@ -145,15 +200,35 @@ async def ensure_demo_extras(db: AsyncIOMotorDatabase) -> dict:
     }
 
 
-async def seed_database(db: AsyncIOMotorDatabase) -> dict:
+async def seed_database(
+    db: AsyncIOMotorDatabase,
+    *,
+    demo_password: str | None = None,
+    demo_pin: str | None = None,
+) -> dict:
+    _assert_dev_seed_allowed()
+    resolved_password = demo_password or os.getenv("DEV_SEED_PASSWORD") or ""
+    resolved_pin = (demo_pin or os.getenv("DEV_SEED_PIN") or "").strip()
+    if not resolved_password:
+        raise RuntimeError(
+            "DEV_SEED_PASSWORD environment variable (or explicit test demo_password) is required."
+        )
+    pw_err = validate_password_strength(resolved_password)
+    if pw_err:
+        raise ValueError(pw_err)
+    if not validate_qr_pin(resolved_pin):
+        raise ValueError(
+            "DEV_SEED_PIN environment variable (or explicit test demo_pin) must be 6-12 numeric digits."
+        )
+
     existing_admin = await db.users.find_one({"email": "admin@sevaconnect.org"})
     if existing_admin:
-        extras = await ensure_demo_extras(db)
+        extras = await ensure_demo_extras(db, demo_pin=resolved_pin)
         return {"status": "already_seeded", **extras}
 
     now = datetime.now(timezone.utc)
-    pw_hash = hash_secret(DEMO_PASSWORD)
-    pin_hash = hash_secret(DEMO_PIN)
+    pw_hash = hash_secret(resolved_password)
+    pin_hash = hash_secret(resolved_pin)
 
     # 1. Admin + 2 Coordinators
     admin_doc = {
@@ -527,7 +602,7 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
         }
     )
 
-    extras = await ensure_demo_extras(db)
+    extras = await ensure_demo_extras(db, demo_pin=resolved_pin)
 
     return {
         "status": "seeded",
@@ -540,6 +615,7 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
 
 
 async def _run_cli() -> None:
+    _assert_dev_seed_allowed()
     db = await connect_to_mongo()
     try:
         result = await seed_database(db)
@@ -549,4 +625,8 @@ async def _run_cli() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(_run_cli())
+    try:
+        asyncio.run(_run_cli())
+    except Exception as exc:
+        print(f"Seed aborted: {exc}", file=sys.stderr)
+        raise SystemExit(1)

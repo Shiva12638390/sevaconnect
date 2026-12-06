@@ -17,3 +17,20 @@ export function usePrefersReducedMotion(): boolean {
 
   return reduced;
 }
+
+export function useLowPowerDevice(): boolean {
+  const reducedMotion = usePrefersReducedMotion();
+  const [lowPowerHardware] = useState<boolean>(() => {
+    if (typeof navigator === "undefined") return false;
+    const nav = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: { saveData?: boolean };
+    };
+    const saveData = Boolean(nav.connection?.saveData);
+    const lowCores = typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 2;
+    const lowRam = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 2;
+    return saveData || lowCores || lowRam;
+  });
+
+  return reducedMotion || lowPowerHardware;
+}
