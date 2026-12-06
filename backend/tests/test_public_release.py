@@ -21,6 +21,10 @@ def _make_png_bytes(color=(15, 118, 110)) -> bytes:
 
 @pytest.mark.asyncio
 async def test_health_and_security_headers(client):
+    res_live = await client.get("/health")
+    assert res_live.status_code == 200
+    assert res_live.json() == {"status": "ok"}
+
     for endpoint in ("/health", "/api/health"):
         res = await client.get(endpoint)
         assert res.status_code == 200

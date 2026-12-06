@@ -85,6 +85,9 @@ def create_app() -> FastAPI:
     )
 
     @app.get("/health")
+    async def health_liveness():
+        return {"status": "ok"}
+
     @app.get("/api/health")
     async def health(db: AsyncIOMotorDatabase = Depends(get_db)):
         try:

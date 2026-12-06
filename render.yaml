@@ -33,41 +33,21 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DB_NAME
-        sync: false
+        value: sevaconnect_prod
       - key: JWT_SECRET
         sync: false
       - key: QR_HMAC_SECRET
         sync: false
       - key: FRONTEND_URL
-        sync: false
+        value: https://sevaconnect-frontend-56uz.onrender.com
       - key: CORS_ORIGINS
-        sync: false
+        value: https://sevaconnect-frontend-56uz.onrender.com
       - key: EMAIL_PROVIDER
-        sync: false
-      - key: RESEND_API_KEY
-        sync: false
+        value: brevo
       - key: BREVO_API_KEY
         sync: false
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        sync: false
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
       - key: SMTP_FROM
-        sync: false
-      - key: SMS_WEBHOOK_URL
-        sync: false
-      - key: VAPID_PUBLIC_KEY
-        sync: false
-      - key: VAPID_PRIVATE_KEY
-        sync: false
-      - key: VAPID_SUBJECT
-        sync: false
-      - key: GOOGLE_CLIENT_ID
-        sync: false
+        sync: false # Set to your verified Brevo sender email in Render Dashboard
 
   - type: web
     name: sevaconnect-frontend
@@ -100,8 +80,4 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_URL
-        sync: false
-      - key: VITE_VAPID_PUBLIC_KEY
-        sync: false
-      - key: VITE_GOOGLE_CLIENT_ID
-        sync: false
+        value: https://sevaconnect-api-eqx5.onrender.com
