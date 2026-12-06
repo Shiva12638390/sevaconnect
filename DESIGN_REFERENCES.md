@@ -20,3 +20,14 @@
   - **Structured Settings Form:** Sectioned `Card` separating personal/location details, skills/languages, custom Base UI `Select` for Nearby Alert Radius (`5 / 10 / 25 / 50 km`), and emergency contact fields with inline `validateProfileForm` feedback.
   - **Verification & Security Grid:** Side-by-side cards (`1 col` on `360px`, `2 col` on `768px+`) for private ID document upload/preview and 6–12 digit QR Login PIN rotation with visibility toggles.
 
+---
+
+## 3. Volunteer Dashboard (`VolunteerDashboardPage`)
+- **Pattern References:** Notion/Linear summary workspace cards, Meetup/Eventbrite nearby chapter discovery cards.
+- **Structural Decisions:**
+  - **Actionable Welcome Header:** `PageHeader` with volunteer name, city badge, status pill, quick link to Digital QR ID, and push-alert toggle.
+  - **KPI Strip:** Three `StatCard` / verification cards (Verified Hours with Indian formatting, Upcoming Shifts, Background Check status + completed events).
+  - **Events Near Me Grid:** `StaggerList` 2-column card grid displaying `CauseBadge`, `formatDistanceKm`, `formatIndianDate`, `open_spots`, Directions external link, and loading skeletons / `EmptyState`.
+  - **Schedule & Applications Split:** Balanced 2-column grid for Upcoming Shifts (`formatIndianDateTime`) and Application Status list.
+
+
