@@ -52,4 +52,11 @@
   - **Preserved Geocoded Map Split (`NearbyEventsPage`):** Keeps manual city/pincode geocoding (`resolveManualLocation`), GPS reverse-geocode (`reverseGeocodeCoords`), single-source `searchLocation`, custom `Select` controls, and `[overflow-wrap:anywhere]` intact while adding `PageHeader`, `CauseBadge`, `formatDistanceKm`, `Skeleton`, and `EmptyState`.
   - **Confirmed Application & Shift Controls (`EventDetailPage`):** Groups hero metadata (`CauseBadge`, location, `formatIndianTimeRange`, spot counts), adds loading states for apply/shift actions, uses an accessible `ConfirmDialog` for application withdrawals, and presents structured shift cards above the interactive `NearbyMap`, feedback, and chat panels.
 
+## 7. Coordinator & Admin Dashboards (`CoordinatorDashboardPage`, `AdminDashboardPage`, `AdminVolunteersPage`, `ReportsPage`)
+- **Pattern References:** Linear/Notion operational command centers, Stripe verification queues and segmented directory tables, Apple-clean export control panels.
+- **Structural Decisions:**
+  - **Coordinator Workspace (`CoordinatorDashboardPage`):** Adds `PageHeader` with fast links to QR Scanner and Assigned Events, three `StatCard` metrics (`Assigned Events`, `Assigned Volunteers`, `Confirmed Slots`), loading skeletons, `EmptyState`, and `StaggerList` event cards showing `CauseBadge`, `StatusBadge`, `formatIndianDateTime`, and operational quick links.
+  - **Admin Command Center (`AdminDashboardPage`):** Uses a 4-column `StatCard` KPI header strip, interactive Pending Volunteer Approvals queue with per-row approval loading locks, Recent Notification Outbox feed (`formatIndianDateTime`), and a responsive events overview (`<768px` mobile cards and desktop table).
+  - **Volunteer Roster & Reports (`AdminVolunteersPage`, `ReportsPage`):** Replaces all native `<select>` elements with accessible `@/components/ui/select`, adds responsive mobile cards + desktop table on the volunteer directory, adds an explicit `ConfirmDialog` for QR revocation, and wraps export controls in structured `Card` panels.
+
 
