@@ -30,4 +30,12 @@
   - **Events Near Me Grid:** `StaggerList` 2-column card grid displaying `CauseBadge`, `formatDistanceKm`, `formatIndianDate`, `open_spots`, Directions external link, and loading skeletons / `EmptyState`.
   - **Schedule & Applications Split:** Balanced 2-column grid for Upcoming Shifts (`formatIndianDateTime`) and Application Status list.
 
+## 4. My Hours & Attendance Ledger (`AttendancePage`)
+- **Pattern References:** Linear/Notion time-tracking ledger, Stripe inline form validation and compact KPI header strip.
+- **Structural Decisions:**
+  - **Role-Aware KPI Strip:** Three `StatCard` metrics formatted in `en-IN` (Verified Hours, Approved Sessions, Pending Review for volunteers; Loaded Entries, Pending Approvals, Logged Hours for staff).
+  - **Validated Manual Hours Panel:** Replaces raw browser `<select>` inputs with custom accessible `Select`, adds live estimated duration preview, and enforces client-side parity (`check_out > check_in`, `<= 48h`, max 500-character notes).
+  - **Prompt-Free Staff Review:** Replaces blocking `window.prompt` calls with an accessible inline hours-adjustment row/panel with `0 < hours <= 48` validation and per-row submission lock.
+  - **Responsive Ledger:** Renders stacked cards on mobile (`< 768px`) to prevent horizontal cramping at `360px`, and a full tabular ledger on tablet/desktop (`>= 768px`) with certificate PDF downloads.
+
 

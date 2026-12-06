@@ -1,8 +1,27 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Clock, Download, Printer } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  Filter,
+  Hourglass,
+  Printer,
+  SlidersHorizontal
+} from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
+import { PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
+import { EmptyState } from "../../components/shared/EmptyState";
+import { PageHeader } from "../../components/shared/PageHeader";
+import { StatCard } from "../../components/shared/StatCard";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Button } from "../../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
+import { Input } from "../../components/ui/input";
+import { Label } from "../../components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
+import { Skeleton } from "../../components/ui/skeleton";
+import { Textarea } from "../../components/ui/textarea";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianDateTime, formatIndianTime } from "../../lib/formatters";
 import { EventItem } from "../../types";
@@ -21,6 +40,24 @@ interface AttendanceItem {
   volunteer?: { id: string; full_name: string; email: string };
 }
 
+interface ManualFormErrors {
+  eventId?: string;
+  checkIn?: string;
+  checkOut?: string;
+  notes?: string;
+}
+
+const MAX_MANUAL_DURATION_HOURS = 48;
+const MAX_NOTES_LENGTH = 500;
+
+const STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "All Statuses" },
+  { value: "pending", label: "Pending Approval" },
+  { value: "approved", label: "Approved" },
+  { value: "adjusted", label: "Adjusted" },
+  { value: "rejected", label: "Rejected" }
+];
+
 export function AttendancePage() {
   const { user, refreshUser } = useAuth();
   const { t } = useTranslation();
@@ -28,7 +65,8 @@ export function AttendancePage() {
 
   const [items, setItems] = useState<AttendanceItem[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState("all");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
@@ -37,11 +75,21 @@ export function AttendancePage() {
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [notes, setNotes] = useState("");
+  const [formErrors, setFormErrors] = useState<ManualFormErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  // Staff review & inline adjustment state
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  const [adjustHoursInput, setAdjustHoursInput] = useState("");
+  const [adjustError, setAdjustError] = useState("");
 
   const load = async () => {
+    setLoading(true);
     try {
       if (isStaff) {
-        const params = statusFilter ? `?approval_status=${statusFilter}` : "";
+        const queryStatus = statusFilter === "all" ? "" : statusFilter;
+        const params = queryStatus ? `?approval_status=${encodeURIComponent(queryStatus)}` : "";
         const res = await apiFetch<{ items: AttendanceItem[] }>(`/attendance${params}`);
         setItems(res.items);
       } else {
@@ -51,10 +99,12 @@ export function AttendancePage() {
         ]);
         setItems(attRes.items);
         setEvents(evRes.items);
-        if (!evId && evRes.items.length > 0) setEvId(evRes.items[0].id);
+        setEvId((prev) => prev || evRes.items[0]?.id || "");
       }
     } catch (error) {
       setErr(error instanceof ApiError ? error.message : "Unable to load attendance.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -62,31 +112,114 @@ export function AttendancePage() {
     load();
   }, [statusFilter, user?.role]);
 
-  const handleReview = async (attId: string, approval_status: "approved" | "adjusted" | "rejected", defaultHours: number) => {
+  const eventOptions = useMemo(
+    () => events.map((ev) => ({ value: ev.id, label: ev.title })),
+    [events]
+  );
+
+  const summaryStats = useMemo(() => {
+    let approvedCount = 0;
+    let pendingCount = 0;
+    let totalHours = 0;
+    for (const item of items) {
+      if (item.approval_status === "approved" || item.approval_status === "adjusted") {
+        approvedCount += 1;
+      }
+      if (item.approval_status === "pending") {
+        pendingCount += 1;
+      }
+      totalHours += Number(item.duration_hours || 0);
+    }
+    return {
+      approvedCount,
+      pendingCount,
+      totalHours: Number(totalHours.toFixed(1))
+    };
+  }, [items]);
+
+  const estimatedDuration = useMemo(() => {
+    if (!checkIn || !checkOut) return null;
+    const startMs = new Date(checkIn).getTime();
+    const endMs = new Date(checkOut).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+    return Number(((endMs - startMs) / (1000 * 60 * 60)).toFixed(2));
+  }, [checkIn, checkOut]);
+
+  const submitReview = async (
+    attId: string,
+    approval_status: "approved" | "adjusted" | "rejected",
+    adjusted_hours?: number
+  ) => {
     setErr("");
     setMsg("");
-    let adjusted_hours: number | undefined;
-    if (approval_status === "adjusted") {
-      const val = window.prompt("Enter adjusted verified hours:", String(defaultHours));
-      if (!val) return;
-      adjusted_hours = Number(val);
-    }
+    setReviewingId(attId);
     try {
       await apiFetch(`/attendance/${attId}/approve`, {
         method: "PATCH",
         body: JSON.stringify({ approval_status, adjusted_hours })
       });
       setMsg(`Attendance marked as ${approval_status}.`);
-      load();
+      setAdjustingId(null);
+      setAdjustHoursInput("");
+      setAdjustError("");
+      await load();
     } catch (error) {
       setErr(error instanceof ApiError ? error.message : "Failed to update attendance.");
+    } finally {
+      setReviewingId(null);
     }
+  };
+
+  const openAdjustEditor = (att: AttendanceItem) => {
+    setAdjustingId(att.id);
+    setAdjustHoursInput(String(att.duration_hours));
+    setAdjustError("");
+  };
+
+  const handleSaveAdjustedHours = async (attId: string) => {
+    const parsed = Number(adjustHoursInput);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_MANUAL_DURATION_HOURS) {
+      setAdjustError(`Enter verified hours between 0.1 and ${MAX_MANUAL_DURATION_HOURS}.`);
+      return;
+    }
+    setAdjustError("");
+    await submitReview(attId, "adjusted", Number(parsed.toFixed(2)));
+  };
+
+  const validateManualForm = (): ManualFormErrors => {
+    const errors: ManualFormErrors = {};
+    if (!evId.trim()) {
+      errors.eventId = "Select an event for these hours.";
+    }
+    const startMs = checkIn ? new Date(checkIn).getTime() : NaN;
+    const endMs = checkOut ? new Date(checkOut).getTime() : NaN;
+    if (!checkIn || !Number.isFinite(startMs)) {
+      errors.checkIn = "Enter a valid check-in date and time.";
+    }
+    if (!checkOut || !Number.isFinite(endMs)) {
+      errors.checkOut = "Enter a valid check-out date and time.";
+    } else if (Number.isFinite(startMs)) {
+      if (endMs <= startMs) {
+        errors.checkOut = "Check-out must be after check-in.";
+      } else if (endMs - startMs > MAX_MANUAL_DURATION_HOURS * 60 * 60 * 1000) {
+        errors.checkOut = `A single attendance log cannot exceed ${MAX_MANUAL_DURATION_HOURS} hours.`;
+      }
+    }
+    if (notes.trim().length > MAX_NOTES_LENGTH) {
+      errors.notes = `Notes cannot exceed ${MAX_NOTES_LENGTH} characters.`;
+    }
+    return errors;
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
     setMsg("");
+    const errors = validateManualForm();
+    setFormErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setSubmitting(true);
     try {
       await apiFetch("/attendance/manual", {
         method: "POST",
@@ -94,175 +227,633 @@ export function AttendancePage() {
           event_id: evId,
           check_in_at: new Date(checkIn).toISOString(),
           check_out_at: new Date(checkOut).toISOString(),
-          notes
+          notes: notes.trim()
         })
       });
       setMsg("Manual attendance request submitted for approval.");
+      setCheckIn("");
+      setCheckOut("");
       setNotes("");
+      setFormErrors({});
       await refreshUser();
-      load();
+      await load();
     } catch (error) {
       setErr(error instanceof ApiError ? error.message : "Submission failed.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">{isStaff ? t("pages.attendanceStaffTitle") : t("pages.attendanceVolunteerTitle")}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {isStaff
+    <PageTransition>
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow={isStaff ? "Attendance Operations" : "Service Ledger"}
+          title={isStaff ? t("pages.attendanceStaffTitle") : t("pages.attendanceVolunteerTitle")}
+          subtitle={
+            isStaff
               ? "Review QR check-ins and manual hour submissions. Approved hours count toward volunteer records."
-              : `Total Verified Hours: ${user?.total_verified_hours ?? 0} hrs`}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {!isStaff && (
-            <button
-              onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/hours.pdf", "my-service-hours.pdf")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white"
-            >
-              <Download className="h-3.5 w-3.5" /> Hours Record PDF
-            </button>
+              : "Track verified field hours, log coordinator-confirmed manual sessions, and download service certificates."
+          }
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {!isStaff && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/hours.pdf", "my-service-hours.pdf")}
+                >
+                  <Download className="h-4 w-4" />
+                  Hours Record PDF
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="no-print"
+                onClick={() => window.print()}
+              >
+                <Printer className="h-4 w-4" />
+                Print
+              </Button>
+            </div>
+          }
+        />
+
+        {/* KPI Summary Strip */}
+        <div className="grid gap-4 sm:grid-cols-3">
+          {isStaff ? (
+            <>
+              <StatCard
+                label="Loaded Records"
+                value={items.length}
+                hint="Matching current status filter"
+                icon={<Clock className="h-4 w-4 text-slate-600 dark:text-slate-300" />}
+                tone="slate"
+              />
+              <StatCard
+                label="Pending Approvals"
+                value={summaryStats.pendingCount}
+                hint="Awaiting coordinator review"
+                icon={<Hourglass className="h-4 w-4 text-ember-600 dark:text-ember-400" />}
+                tone="ember"
+                delay={0.05}
+              />
+              <StatCard
+                label="Submitted Hours"
+                value={summaryStats.totalHours}
+                decimals={1}
+                suffix=" hrs"
+                hint="Total duration across records"
+                icon={<CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+                tone="teal"
+                delay={0.1}
+              />
+            </>
+          ) : (
+            <>
+              <StatCard
+                label="Verified Hours"
+                value={Number((user?.total_verified_hours ?? 0).toFixed(1))}
+                decimals={1}
+                suffix=" hrs"
+                hint="Officially approved hours"
+                icon={<Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+                tone="teal"
+              />
+              <StatCard
+                label="Approved Sessions"
+                value={summaryStats.approvedCount}
+                hint="Eligible for certificates"
+                icon={<CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+                tone="emerald"
+                delay={0.05}
+              />
+              <StatCard
+                label="Pending Review"
+                value={summaryStats.pendingCount}
+                hint="Awaiting coordinator sign-off"
+                icon={<Hourglass className="h-4 w-4 text-ember-600 dark:text-ember-400" />}
+                tone="ember"
+                delay={0.1}
+              />
+            </>
           )}
-          <button
-            onClick={() => window.print()}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold dark:border-slate-700"
+        </div>
+
+        {msg && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
           >
-            <Printer className="h-3.5 w-3.5" /> Print
-          </button>
-          {isStaff && (
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-            >
-              <option value="">All Statuses</option>
-              <option value="pending">Pending Approval</option>
-              <option value="approved">Approved</option>
-              <option value="adjusted">Adjusted</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          )}
-        </div>
-      </div>
-
-      {msg && (
-        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
-          {msg}
-        </div>
-      )}
-      {err && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
-          {err}
-        </div>
-      )}
-
-      {!isStaff && (
-        <form onSubmit={handleManualSubmit} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="flex items-center gap-2 text-base font-bold">
-            <Clock className="h-4 w-4 text-teal-600" />
-            Submit Manual Hours Request
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <select value={evId} onChange={(e) => setEvId(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950">
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>{ev.title}</option>
-              ))}
-            </select>
-            <input type="datetime-local" required value={checkIn} onChange={(e) => setCheckIn(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950" />
-            <input type="datetime-local" required value={checkOut} onChange={(e) => setCheckOut(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950" />
+            {msg}
           </div>
-          <div className="flex gap-2">
-            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (e.g. Coordinator confirmed field hours)" className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950" />
-            <button type="submit" className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white">Submit</button>
+        )}
+        {err && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+          >
+            {err}
           </div>
-        </form>
-      )}
+        )}
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950">
-            <tr>
-              {isStaff && <th className="p-3">Volunteer</th>}
-              <th className="p-3">Event</th>
-              <th className="p-3">Method &amp; Time</th>
-              <th className="p-3">Hours</th>
-              <th className="p-3">Approval</th>
-              {isStaff && <th className="p-3">Actions</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {items.map((att) => (
-              <tr key={att.id}>
-                {isStaff && (
-                  <td className="p-3">
-                    <div className="font-semibold">{att.volunteer?.full_name || att.volunteer_id}</div>
-                    <div className="text-slate-500">{att.volunteer?.email}</div>
-                  </td>
-                )}
-                <td className="p-3">
-                  <div className="font-medium">{att.event?.title || att.event_id}</div>
-                  <div className="text-slate-500">{att.notes}</div>
-                </td>
-                <td className="p-3">
-                  <div className="uppercase text-[11px] font-semibold text-teal-700 dark:text-teal-400">
-                    {att.method.replace(/_/g, " ")}
-                  </div>
-                  <div className="text-slate-500">
-                    {formatIndianDateTime(att.check_in_at)}
-                    {att.check_out_at ? ` → ${formatIndianTime(att.check_out_at)}` : " (Active)"}
-                  </div>
-                </td>
-                <td className="p-3 font-bold">{att.duration_hours} hrs</td>
-                <td className="p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge value={att.approval_status} />
-                    {!isStaff && (att.approval_status === "approved" || att.approval_status === "adjusted") && (
-                      <button
-                        onClick={() =>
-                          downloadAuthenticatedFile(
-                            `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
-                            `certificate-${att.event_id}.pdf`
-                          )
+        {/* Volunteer Manual Hours Form */}
+        {!isStaff && (
+          <Card className="no-print">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                Submit Manual Hours Request
+              </CardTitle>
+              <CardDescription>
+                Missed a QR scan? Submit your check-in and check-out times for coordinator verification (up to 48 hours per log).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleManualSubmit} noValidate className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="attendance-event" requiredMark>
+                      Event
+                    </Label>
+                    <Select
+                      value={evId}
+                      items={eventOptions}
+                      onValueChange={(value) => {
+                        if (value !== null) {
+                          setEvId(value);
+                          setFormErrors((prev) => ({ ...prev, eventId: undefined }));
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-teal-700 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300"
-                      >
-                        <Download className="h-3 w-3" /> Certificate PDF
-                      </button>
+                      }}
+                    >
+                      <SelectTrigger id="attendance-event" aria-label="Event" disabled={events.length === 0}>
+                        <SelectValue placeholder={events.length === 0 ? "No events available" : "Select an event"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {events.map((ev) => (
+                          <SelectItem key={ev.id} value={ev.id}>
+                            {ev.title}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {formErrors.eventId && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.eventId}</p>}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="attendance-check-in" requiredMark>
+                      Check-in Date &amp; Time
+                    </Label>
+                    <Input
+                      id="attendance-check-in"
+                      type="datetime-local"
+                      value={checkIn}
+                      error={Boolean(formErrors.checkIn)}
+                      onChange={(e) => {
+                        setCheckIn(e.target.value);
+                        setFormErrors((prev) => ({ ...prev, checkIn: undefined, checkOut: undefined }));
+                      }}
+                    />
+                    {formErrors.checkIn && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.checkIn}</p>}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="attendance-check-out" requiredMark>
+                      Check-out Date &amp; Time
+                    </Label>
+                    <Input
+                      id="attendance-check-out"
+                      type="datetime-local"
+                      value={checkOut}
+                      error={Boolean(formErrors.checkOut)}
+                      onChange={(e) => {
+                        setCheckOut(e.target.value);
+                        setFormErrors((prev) => ({ ...prev, checkOut: undefined }));
+                      }}
+                    />
+                    {formErrors.checkOut && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.checkOut}</p>}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="attendance-notes">Field Notes (optional)</Label>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {notes.length}/{MAX_NOTES_LENGTH}
+                    </span>
+                  </div>
+                  <Textarea
+                    id="attendance-notes"
+                    rows={2}
+                    maxLength={MAX_NOTES_LENGTH}
+                    value={notes}
+                    error={Boolean(formErrors.notes)}
+                    onChange={(e) => {
+                      setNotes(e.target.value);
+                      setFormErrors((prev) => ({ ...prev, notes: undefined }));
+                    }}
+                    placeholder="Notes (e.g. Coordinator confirmed registration desk duty)"
+                  />
+                  {formErrors.notes && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.notes}</p>}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {estimatedDuration !== null ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 font-medium text-teal-800 dark:bg-teal-950/60 dark:text-teal-200">
+                        <Clock className="h-3.5 w-3.5" />
+                        Estimated duration: {estimatedDuration} hrs
+                      </span>
+                    ) : (
+                      "Check-out must be after check-in (max 48 hours)."
                     )}
                   </div>
-                </td>
-                {isStaff && (
-                  <td className="p-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        onClick={() => handleReview(att.id, "approved", att.duration_hours)}
-                        className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => handleReview(att.id, "adjusted", att.duration_hours)}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1 font-semibold dark:border-slate-700"
-                      >
-                        Adjust
-                      </button>
-                      <button
-                        onClick={() => handleReview(att.id, "rejected", att.duration_hours)}
-                        className="rounded-lg bg-rose-600 px-2.5 py-1 font-semibold text-white"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <Button type="submit" loading={submitting} disabled={events.length === 0}>
+                    Submit Hours Request
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Filter bar for staff */}
+        {isStaff && (
+          <Card className="no-print">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+              <div className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+                <Filter className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                Filter submissions by review status
+              </div>
+              <div className="w-full sm:w-56">
+                <Select
+                  value={statusFilter}
+                  items={STATUS_FILTER_OPTIONS}
+                  onValueChange={(value) => {
+                    if (value !== null) setStatusFilter(value);
+                  }}
+                >
+                  <SelectTrigger aria-label="Filter attendance by status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUS_FILTER_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Loading, Empty, or Responsive Ledger */}
+        {loading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-24 w-full rounded-2xl" />
+            <Skeleton className="h-24 w-full rounded-2xl" />
+            <Skeleton className="h-24 w-full rounded-2xl" />
+          </div>
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={<Clock className="h-5 w-5" />}
+            title={isStaff ? "No attendance submissions match" : "No service hours recorded yet"}
+            description={
+              isStaff
+                ? "Try switching the status filter above or check back after coordinators scan event check-ins."
+                : "Your QR check-ins and approved manual hour requests will appear here once recorded."
+            }
+          />
+        ) : (
+          <>
+            {/* Mobile Card Ledger (<768px) */}
+            <StaggerList className="space-y-3 md:hidden">
+              {items.map((att) => {
+                const isAdjusting = adjustingId === att.id;
+                const isRowBusy = reviewingId === att.id;
+                const isEligibleForCert =
+                  !isStaff && (att.approval_status === "approved" || att.approval_status === "adjusted");
+
+                return (
+                  <StaggerItem key={att.id}>
+                    <Card>
+                      <CardContent className="space-y-3 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            {isStaff && (
+                              <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {att.volunteer?.full_name || att.volunteer_id}
+                              </p>
+                            )}
+                            <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-200">
+                              {att.event?.title || att.event_id}
+                            </p>
+                            {isStaff && att.volunteer?.email && (
+                              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                                {att.volunteer.email}
+                              </p>
+                            )}
+                          </div>
+                          <StatusBadge value={att.approval_status} />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-900/70">
+                          <span className="font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                            {att.method.replace(/_/g, " ")}
+                          </span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">
+                            {att.duration_hours} hrs
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {formatIndianDateTime(att.check_in_at)}
+                          {att.check_out_at ? ` -> ${formatIndianTime(att.check_out_at)}` : " (Active)"}
+                        </p>
+
+                        {att.notes && (
+                          <p className="break-words text-xs text-slate-500 dark:text-slate-400">
+                            {att.notes}
+                          </p>
+                        )}
+
+                        {isEligibleForCert && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            onClick={() =>
+                              downloadAuthenticatedFile(
+                                `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
+                                `certificate-${att.event_id}.pdf`
+                              )
+                            }
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Certificate PDF
+                          </Button>
+                        )}
+
+                        {isStaff && (
+                          <div className="no-print space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={isRowBusy}
+                                className="flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
+                                onClick={() => submitReview(att.id, "approved")}
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isRowBusy}
+                                className="flex-1"
+                                onClick={() => openAdjustEditor(att)}
+                              >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                Adjust
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={isRowBusy}
+                                className="flex-1"
+                                onClick={() => submitReview(att.id, "rejected")}
+                              >
+                                Reject
+                              </Button>
+                            </div>
+
+                            {isAdjusting && (
+                              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
+                                <Label htmlFor={`adjust-mobile-${att.id}`} className="text-xs">
+                                  Adjusted verified hours
+                                </Label>
+                                <div className="flex items-center gap-2">
+                                  <Input
+                                    id={`adjust-mobile-${att.id}`}
+                                    type="number"
+                                    step="0.25"
+                                    min="0.1"
+                                    max={MAX_MANUAL_DURATION_HOURS}
+                                    value={adjustHoursInput}
+                                    error={Boolean(adjustError)}
+                                    onChange={(e) => {
+                                      setAdjustHoursInput(e.target.value);
+                                      setAdjustError("");
+                                    }}
+                                  />
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    loading={isRowBusy}
+                                    onClick={() => handleSaveAdjustedHours(att.id)}
+                                  >
+                                    Save
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setAdjustingId(null);
+                                      setAdjustError("");
+                                    }}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                                {adjustError && <p className="text-xs text-rose-600 dark:text-rose-400">{adjustError}</p>}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </StaggerItem>
+                );
+              })}
+            </StaggerList>
+
+            {/* Desktop Tabular Ledger (>=768px) */}
+            <Card className="hidden overflow-hidden md:block">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+                    <tr>
+                      {isStaff && <th className="p-3.5 font-semibold">Volunteer</th>}
+                      <th className="p-3.5 font-semibold">Event &amp; Notes</th>
+                      <th className="p-3.5 font-semibold">Method &amp; Time</th>
+                      <th className="p-3.5 font-semibold">Hours</th>
+                      <th className="p-3.5 font-semibold">Approval</th>
+                      {isStaff && <th className="no-print p-3.5 font-semibold">Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {items.map((att) => {
+                      const isAdjusting = adjustingId === att.id;
+                      const isRowBusy = reviewingId === att.id;
+                      return (
+                        <React.Fragment key={att.id}>
+                          <tr className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-900/50">
+                            {isStaff && (
+                              <td className="max-w-[200px] p-3.5 align-top">
+                                <div className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                                  {att.volunteer?.full_name || att.volunteer_id}
+                                </div>
+                                <div className="truncate text-slate-500 dark:text-slate-400">
+                                  {att.volunteer?.email}
+                                </div>
+                              </td>
+                            )}
+                            <td className="max-w-[280px] p-3.5 align-top">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">
+                                {att.event?.title || att.event_id}
+                              </div>
+                              {att.notes && (
+                                <div className="mt-0.5 break-words text-slate-500 dark:text-slate-400">
+                                  {att.notes}
+                                </div>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap p-3.5 align-top">
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-400">
+                                {att.method.replace(/_/g, " ")}
+                              </div>
+                              <div className="mt-0.5 text-slate-500 dark:text-slate-400">
+                                {formatIndianDateTime(att.check_in_at)}
+                                {att.check_out_at ? ` -> ${formatIndianTime(att.check_out_at)}` : " (Active)"}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap p-3.5 align-top font-bold text-slate-900 dark:text-slate-100">
+                              {att.duration_hours} hrs
+                            </td>
+                            <td className="p-3.5 align-top">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <StatusBadge value={att.approval_status} />
+                                {!isStaff &&
+                                  (att.approval_status === "approved" || att.approval_status === "adjusted") && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() =>
+                                        downloadAuthenticatedFile(
+                                          `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
+                                          `certificate-${att.event_id}.pdf`
+                                        )
+                                      }
+                                    >
+                                      <Download className="h-3 w-3" />
+                                      Certificate PDF
+                                    </Button>
+                                  )}
+                              </div>
+                            </td>
+                            {isStaff && (
+                              <td className="no-print p-3.5 align-top">
+                                <div className="flex flex-wrap gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={isRowBusy}
+                                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                    onClick={() => submitReview(att.id, "approved")}
+                                  >
+                                    Approve
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isRowBusy}
+                                    onClick={() => openAdjustEditor(att)}
+                                  >
+                                    Adjust
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="destructive"
+                                    disabled={isRowBusy}
+                                    onClick={() => submitReview(att.id, "rejected")}
+                                  >
+                                    Reject
+                                  </Button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                          {isStaff && isAdjusting && (
+                            <tr className="no-print bg-slate-50/90 dark:bg-slate-900/80">
+                              <td colSpan={6} className="p-3.5">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <Label htmlFor={`adjust-desktop-${att.id}`} className="text-xs font-semibold">
+                                    Adjusted verified hours for {att.volunteer?.full_name || "volunteer"}:
+                                  </Label>
+                                  <div className="w-32">
+                                    <Input
+                                      id={`adjust-desktop-${att.id}`}
+                                      type="number"
+                                      step="0.25"
+                                      min="0.1"
+                                      max={MAX_MANUAL_DURATION_HOURS}
+                                      value={adjustHoursInput}
+                                      error={Boolean(adjustError)}
+                                      onChange={(e) => {
+                                        setAdjustHoursInput(e.target.value);
+                                        setAdjustError("");
+                                      }}
+                                    />
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    loading={isRowBusy}
+                                    onClick={() => handleSaveAdjustedHours(att.id)}
+                                  >
+                                    Save Hours
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setAdjustingId(null);
+                                      setAdjustError("");
+                                    }}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  {adjustError && (
+                                    <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                                      {adjustError}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </>
+        )}
       </div>
-    </div>
+    </PageTransition>
   );
 }
