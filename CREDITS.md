@@ -15,6 +15,7 @@ SevaConnect uses the following verified official open-source/free libraries and 
 | **shadcn CLI & Utilities** (`shadcn`, `clsx`, `tailwind-merge`, `class-variance-authority`, `tailwindcss-animate`) | https://github.com/shadcn-ui/ui | MIT | `shadcn@4.24.1`, `clsx@2.1.1`, `tailwind-merge@2.6.0`, `class-variance-authority@0.7.1`, `tailwindcss-animate@1.0.7` | Registry CLI tooling & style utility helpers |
 | **Framer Motion** (`framer-motion`) | https://github.com/motiondivision/motion | MIT | `^11.11.17` (pre-installed) | Dashboard card entrances & metric counter animations |
 | **Lucide React** (`lucide-react`) | https://github.com/lucide-icons/lucide | ISC | `^0.460.0` (pre-installed) | Line icons across navigation, landing cards, and dashboards |
+| **Fontsource Self-Hosted Fonts** (`@fontsource-variable/plus-jakarta-sans`, `@fontsource-variable/fraunces`, `@fontsource-variable/jetbrains-mono`) | https://github.com/fontsource/font-source | OFL-1.1 | `5.3.0` (exact npm) | Self-hosted Latin variable fonts (UI sans, editorial serif, tabular mono) |
 
 ## Design Inspiration (Feel Only — Original Code & Content)
 - **Humanise Digital** (`https://humanisedigital.com/`) — `0-100` preloader rhythm, bold kinetic wordmark hero, `01 / 04` numbered showcase, floating pill nav, and bottom keep-scrolling transition into the next page.
