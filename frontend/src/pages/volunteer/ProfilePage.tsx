@@ -3,6 +3,7 @@ import { FileCheck2, KeyRound, ShieldCheck, Upload } from "lucide-react";
 import { apiFetch, ApiError, fetchPrivateBlobUrl } from "../../api/client";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
+import { validateProfileForm, validateQrPin } from "../../lib/validation";
 
 export function ProfilePage() {
   const { user, refreshUser } = useAuth();
@@ -38,17 +39,34 @@ export function ProfilePage() {
     e.preventDefault();
     setMsg("");
     setErr("");
+    const skills = skillsText.split(",").map((s) => s.trim()).filter(Boolean);
+    const languages = langsText.split(",").map((l) => l.trim()).filter(Boolean);
+    const check = validateProfileForm({
+      fullName,
+      phone,
+      city,
+      pincode,
+      address,
+      skills,
+      languages,
+      alertRadiusKm: Number(alertRadius),
+      emergencyPhone: emPhone
+    });
+    if (!check.valid) {
+      setErr(check.firstError);
+      return;
+    }
     try {
       await apiFetch("/volunteers/me", {
         method: "PUT",
         body: JSON.stringify({
-          full_name: fullName,
-          phone,
-          city,
-          pincode,
-          address,
-          skills: skillsText.split(",").map((s) => s.trim()).filter(Boolean),
-          languages: langsText.split(",").map((l) => l.trim()).filter(Boolean),
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          city: city.trim(),
+          pincode: pincode.trim(),
+          address: address.trim(),
+          skills,
+          languages,
           alert_radius_km: Number(alertRadius),
           notification_prefs: {
             email: user?.notification_prefs?.email ?? true,
@@ -56,7 +74,11 @@ export function ProfilePage() {
             push: user?.notification_prefs?.push ?? true,
             nearby_alerts: nearbyAlerts
           },
-          emergency_contact: { name: emName, relation: emRel, phone: emPhone }
+          emergency_contact: {
+            name: emName.trim(),
+            relation: emRel.trim(),
+            phone: emPhone.trim()
+          }
         })
       });
       await refreshUser();
@@ -96,11 +118,16 @@ export function ProfilePage() {
     e.preventDefault();
     setMsg("");
     setErr("");
+    const pinErr = validateQrPin(pin);
+    if (pinErr) {
+      setErr(pinErr);
+      return;
+    }
     try {
       await apiFetch("/volunteers/me/qr-pin", {
         method: "PUT",
         body: JSON.stringify({
-          pin,
+          pin: pin.trim(),
           current_password: currentPassword || undefined,
           current_pin: currentPin || undefined
         })
@@ -116,27 +143,31 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-4">
+    <div className="min-w-0 space-y-6">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
           {avatarPreview ? (
-            <img src={avatarPreview} alt={user?.full_name} className="h-16 w-16 rounded-full object-cover border border-slate-200" />
+            <img src={avatarPreview} alt={user?.full_name} className="h-16 w-16 shrink-0 rounded-full border border-slate-200 object-cover" />
           ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-700 text-xl font-bold text-white">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xl font-bold text-white">
               {user?.full_name?.slice(0, 1) || "V"}
             </div>
           )}
-          <div>
-            <h1 className="text-xl font-bold">{user?.full_name}</h1>
-            <div className="text-xs text-slate-500">{user?.email}</div>
-            <div className="mt-1 flex gap-2">
+          <div className="min-w-0 flex-1">
+            <h1 title={user?.full_name || ""} className="truncate text-xl font-bold [overflow-wrap:anywhere]">
+              {user?.full_name}
+            </h1>
+            <div title={user?.email || ""} className="truncate text-xs text-slate-500 [overflow-wrap:anywhere]">
+              {user?.email}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-2">
               <StatusBadge value={user?.status || "pending"} />
               <StatusBadge value={user?.background_check_status || "pending"} />
             </div>
           </div>
         </div>
 
-        <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+        <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
           <Upload className="h-3.5 w-3.5" />
           Upload Avatar
           <input

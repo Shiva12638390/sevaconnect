@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
+import { validateRegisterForm } from "../../lib/validation";
 
 const SKILL_OPTIONS = [
   "teaching",
@@ -29,6 +31,7 @@ export function RegisterPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("New Delhi");
   const [pincode, setPincode] = useState("110001");
@@ -51,23 +54,37 @@ export function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const check = validateRegisterForm({
+      fullName,
+      email,
+      password,
+      phone,
+      city,
+      pincode,
+      address,
+      emergencyPhone
+    });
+    if (!check.valid) {
+      setError(check.firstError);
+      return;
+    }
     setSubmitting(true);
     try {
       await register({
-        email,
+        email: email.trim(),
         password,
-        full_name: fullName,
-        phone,
-        city,
-        pincode,
-        address,
+        full_name: fullName.trim(),
+        phone: phone.trim(),
+        city: city.trim(),
+        pincode: pincode.trim(),
+        address: address.trim(),
         skills,
         languages,
         availability: { days, slots },
         emergency_contact: {
-          name: emergencyName,
-          relation: emergencyRelation,
-          phone: emergencyPhone
+          name: emergencyName.trim(),
+          relation: emergencyRelation.trim(),
+          phone: emergencyPhone.trim()
         }
       });
 
@@ -86,81 +103,93 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl py-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="text-xl font-bold">{t("auth.registerTitle")}</h1>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t("auth.registerSubtitle")}</p>
+    <div className="mx-auto w-full min-w-0 max-w-2xl py-6">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h1 className="text-xl font-bold [overflow-wrap:anywhere]">{t("auth.registerTitle")}</h1>
+        <p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
+          {t("auth.registerSubtitle")}
+        </p>
 
         {error && (
-          <div className="mt-4 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+          <div className="mt-4 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 [overflow-wrap:anywhere] dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+        <form onSubmit={handleSubmit} className="mt-6 min-w-0 space-y-5">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Full Name *</label>
               <input
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Email *</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Password (8+ chars, letter + number) *</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
-              />
+              <div className="relative min-w-0">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white py-2 pl-3.5 pr-10 text-sm dark:border-slate-700 dark:bg-slate-950"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-2.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Phone</label>
               <input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+91-98..."
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">City</label>
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Pincode</label>
               <input
                 value={pincode}
                 onChange={(e) => setPincode(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-medium">Address</label>
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             />
           </div>
 
@@ -225,34 +254,34 @@ export function RegisterPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
+          <div className="grid min-w-0 gap-4 sm:grid-cols-3">
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Emergency Contact Name</label>
               <input
                 value={emergencyName}
                 onChange={(e) => setEmergencyName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Relationship</label>
               <input
                 value={emergencyRelation}
                 onChange={(e) => setEmergencyRelation(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium">Emergency Phone</label>
               <input
                 value={emergencyPhone}
                 onChange={(e) => setEmergencyPhone(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-medium">
               Government / NGO ID Upload (Optional — JPG/PNG/WebP/PDF, max 5 MB)
             </label>
@@ -260,7 +289,7 @@ export function RegisterPage() {
               type="file"
               accept=".pdf,.jpg,.jpeg,.png,.webp"
               onChange={(e) => setIdFile(e.target.files?.[0] || null)}
-              className="w-full rounded-xl border border-dashed border-slate-300 p-2 text-xs dark:border-slate-700"
+              className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-dashed border-slate-300 p-2 text-xs dark:border-slate-700"
             />
           </div>
 

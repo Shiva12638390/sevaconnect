@@ -5,6 +5,11 @@ import { apiFetch, ApiError } from "../../api/client";
 import { AnimatedCard, MotionButton } from "../../components/motion/MotionPrimitives";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianDateTime } from "../../lib/formatters";
+import {
+  validateAnnouncementForm,
+  validateBulkCommunicationForm,
+  validateEmergencyCalloutForm
+} from "../../lib/validation";
 import { EventItem } from "../../types";
 
 interface AnnouncementItem {
@@ -100,14 +105,25 @@ export function CommunicationsPage() {
     e.preventDefault();
     setError("");
     setNotice("");
+    const effectiveScope = isAdmin ? annScope : "event";
+    const check = validateAnnouncementForm({
+      title: annTitle,
+      body: annBody,
+      scope: effectiveScope,
+      eventId: annEventId
+    });
+    if (!check.valid) {
+      setError(check.firstError);
+      return;
+    }
     try {
       await apiFetch("/announcements", {
         method: "POST",
         body: JSON.stringify({
-          title: annTitle,
-          body: annBody,
-          scope: isAdmin ? annScope : "event",
-          event_id: (isAdmin ? annScope : "event") === "event" ? annEventId : null,
+          title: annTitle.trim(),
+          body: annBody.trim(),
+          scope: effectiveScope,
+          event_id: effectiveScope === "event" ? annEventId.trim() : null,
           target_role: annTargetRole,
           pinned: annPinned
         })
@@ -126,18 +142,27 @@ export function CommunicationsPage() {
     e.preventDefault();
     setError("");
     setNotice("");
+    const check = validateBulkCommunicationForm({
+      subject: bulkSubject,
+      body: bulkBody,
+      channels: bulkChannels
+    });
+    if (!check.valid) {
+      setError(check.firstError);
+      return;
+    }
     try {
       const counts = await apiFetch<{ recipients: number; email: number; sms: number; in_app: number }>(
         "/communications/bulk",
         {
           method: "POST",
           body: JSON.stringify({
-            subject: bulkSubject,
-            body: bulkBody,
+            subject: bulkSubject.trim(),
+            body: bulkBody.trim(),
             role: bulkRole || null,
             status_filter: bulkStatus || null,
-            city: bulkCity || null,
-            skill: bulkSkill || null,
+            city: bulkCity.trim() || null,
+            skill: bulkSkill.trim() || null,
             channels: bulkChannels
           })
         }
@@ -156,14 +181,24 @@ export function CommunicationsPage() {
     e.preventDefault();
     setError("");
     setNotice("");
+    const check = validateEmergencyCalloutForm({
+      title: emTitle,
+      message: emMessage,
+      urgency: emUrgency,
+      radiusKm: Number(emRadius)
+    });
+    if (!check.valid) {
+      setError(check.firstError);
+      return;
+    }
     try {
       const created = await apiFetch<{ notified_count: number }>("/communications/emergency-callout", {
         method: "POST",
         body: JSON.stringify({
-          title: emTitle,
-          message: emMessage,
+          title: emTitle.trim(),
+          message: emMessage.trim(),
           urgency: emUrgency,
-          city: emCity,
+          city: emCity.trim(),
           radius_km: Number(emRadius),
           required_skills: emSkills
             .split(",")
@@ -450,12 +485,11 @@ export function CommunicationsPage() {
                 >
                   <option value="critical">Critical</option>
                   <option value="high">High</option>
-                  <option value="medium">Medium</option>
                 </select>
                 <input
                   type="number"
                   min={1}
-                  max={250}
+                  max={100}
                   value={emRadius}
                   onChange={(e) => setEmRadius(Number(e.target.value))}
                   placeholder="Radius km"

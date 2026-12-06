@@ -4,6 +4,7 @@ import { apiFetch, ApiError } from "../../api/client";
 import { LocationPickerMap } from "../../components/map/LocationPickerMap";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
+import { validateEventForm, validateShiftForm } from "../../lib/validation";
 import { ApplicationItem, EventItem, ShiftItem, SuggestedVolunteer } from "../../types";
 
 export function ManageEventsPage() {
@@ -83,16 +84,31 @@ export function ManageEventsPage() {
     e.preventDefault();
     setMsg("");
     setErr("");
+    const check = validateEventForm({
+      title,
+      description,
+      cause,
+      address,
+      city,
+      pincode,
+      startAt,
+      endAt,
+      volunteersNeeded: Number(needed)
+    });
+    if (!check.valid) {
+      setErr(check.firstError);
+      return;
+    }
     try {
       const created = await apiFetch<EventItem & { nearby_alerts_sent?: number }>("/events", {
         method: "POST",
         body: JSON.stringify({
-          title,
-          description,
-          cause,
-          city,
-          pincode,
-          address,
+          title: title.trim(),
+          description: description.trim(),
+          cause: cause.trim(),
+          city: city.trim(),
+          pincode: pincode.trim(),
+          address: address.trim(),
           lat,
           lng,
           volunteers_needed: Number(needed),
@@ -130,11 +146,21 @@ export function ManageEventsPage() {
     e.preventDefault();
     if (!selectedId) return;
     setErr("");
+    const check = validateShiftForm({
+      title: shiftTitle,
+      startAt: shiftStart,
+      endAt: shiftEnd,
+      capacity: Number(shiftCap)
+    });
+    if (!check.valid) {
+      setErr(check.firstError);
+      return;
+    }
     try {
       await apiFetch(`/events/${selectedId}/shifts`, {
         method: "POST",
         body: JSON.stringify({
-          title: shiftTitle,
+          title: shiftTitle.trim(),
           capacity: Number(shiftCap),
           start_at: new Date(shiftStart).toISOString(),
           end_at: new Date(shiftEnd).toISOString()

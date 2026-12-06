@@ -404,7 +404,7 @@ async def seed_database(db: AsyncIOMotorDatabase) -> dict:
             [coord2_id],
         ),
         (
-            "Emergency Flood Preparedness Drill (Completed)",
+            "Emergency Flood Preparedness Drill",
             "Rapid triage, supply kit assembly, and first-aid readiness training completed last week.",
             "Disaster Relief",
             now - timedelta(days=6),

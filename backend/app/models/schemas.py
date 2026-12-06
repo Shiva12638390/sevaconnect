@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
+import re
 from typing import Any, Literal
 from bson import ObjectId
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
-from app.services.security import PIN_PATTERN
+from app.services.security import PIN_PATTERN, validate_password_strength
 
 UserRole = Literal["admin", "coordinator", "volunteer"]
 UserStatus = Literal["pending", "approved", "rejected", "suspended"]
@@ -11,6 +12,96 @@ BackgroundCheckStatus = Literal["not_required", "pending", "in_progress", "clear
 EventStatus = Literal["open", "full", "completed", "cancelled"]
 ApplicationStatus = Literal["pending", "approved", "rejected", "withdrawn"]
 LanguageCode = Literal["en", "hi"]
+
+INDIAN_PINCODE_RE = re.compile(r"^[1-9]\d{5}$")
+PHONE_ALLOWED_RE = re.compile(r"^[+\d\s\-()]+$")
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def _clean_text(value: str) -> str:
+    return (value or "").strip()
+
+
+def _validate_required_text(value: str, label: str, min_len: int, max_len: int) -> str:
+    cleaned = _clean_text(value)
+    if len(cleaned) < min_len:
+        raise ValueError(f"{label} must be at least {min_len} characters.")
+    if len(cleaned) > max_len:
+        raise ValueError(f"{label} must be at most {max_len} characters.")
+    return cleaned
+
+
+def _validate_optional_text(
+    value: str | None,
+    label: str,
+    min_len: int,
+    max_len: int,
+    *,
+    allow_empty: bool = False,
+) -> str | None:
+    if value is None:
+        return None
+    cleaned = _clean_text(value)
+    if allow_empty and cleaned == "":
+        return ""
+    if len(cleaned) < min_len:
+        raise ValueError(f"{label} must be at least {min_len} characters.")
+    if len(cleaned) > max_len:
+        raise ValueError(f"{label} must be at most {max_len} characters.")
+    return cleaned
+
+
+def _validate_pincode(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = _clean_text(value)
+    if cleaned == "":
+        return ""
+    if not INDIAN_PINCODE_RE.fullmatch(cleaned):
+        raise ValueError("Pincode must be a valid 6-digit Indian postal code (e.g. 110001).")
+    return cleaned
+
+
+def _validate_phone(value: str | None, label: str = "Phone") -> str | None:
+    if value is None:
+        return None
+    cleaned = _clean_text(value)
+    if cleaned == "":
+        return ""
+    if not PHONE_ALLOWED_RE.fullmatch(cleaned):
+        raise ValueError(f"{label} may contain only digits, spaces, +, -, and parentheses.")
+    digits = re.sub(r"\D", "", cleaned)
+    if not (10 <= len(digits) <= 15):
+        raise ValueError(f"{label} must contain 10 to 15 digits.")
+    return cleaned
+
+
+def _validate_string_list(items: list[str] | None, label: str, max_items: int = 25, max_item_len: int = 50) -> list[str] | None:
+    if items is None:
+        return None
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in items:
+        item = _clean_text(raw)
+        if not item:
+            continue
+        if len(item) > max_item_len:
+            raise ValueError(f"Each {label} entry must be at most {max_item_len} characters.")
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(item)
+    if len(cleaned) > max_items:
+        raise ValueError(f"{label} may contain at most {max_items} items.")
+    return cleaned
+
+
+def _validate_coord_pair(lat: float | None, lng: float | None) -> None:
+    if (lat is None) != (lng is None):
+        raise ValueError("Both latitude and longitude must be provided together.")
 
 
 def oid_str(val: Any) -> str:
@@ -29,10 +120,25 @@ class EmergencyContact(BaseModel):
     relation: str = Field(default="", max_length=60)
     phone: str = Field(default="", max_length=30)
 
+    @field_validator("name", "relation")
+    @classmethod
+    def clean_contact_text(cls, v: str) -> str:
+        return _clean_text(v)
+
+    @field_validator("phone")
+    @classmethod
+    def check_contact_phone(cls, v: str) -> str:
+        return _validate_phone(v, "Emergency phone") or ""
+
 
 class AvailabilityConfig(BaseModel):
     days: list[str] = Field(default_factory=list)  # e.g. ["sat", "sun"]
     slots: list[str] = Field(default_factory=list)  # e.g. ["morning", "afternoon", "evening"]
+
+    @field_validator("days", "slots")
+    @classmethod
+    def clean_availability_items(cls, v: list[str]) -> list[str]:
+        return _validate_string_list(v, "availability", max_items=10, max_item_len=20) or []
 
 
 class NotificationPrefs(BaseModel):
@@ -60,6 +166,56 @@ class RegisterRequest(BaseModel):
     alert_radius_km: int = Field(default=25, ge=5, le=100)
     preferred_language: LanguageCode = "en"
 
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, v: str) -> str:
+        if v != v.strip():
+            raise ValueError("Password must not start or end with whitespace.")
+        err = validate_password_strength(v)
+        if err:
+            raise ValueError(err)
+        return v
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, v: str) -> str:
+        return _validate_required_text(v, "Full name", 2, 120)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str) -> str:
+        return _validate_phone(v, "Phone") or ""
+
+    @field_validator("city")
+    @classmethod
+    def check_city(cls, v: str) -> str:
+        return _validate_optional_text(v, "City", 2, 80, allow_empty=True) or ""
+
+    @field_validator("address")
+    @classmethod
+    def clean_address(cls, v: str) -> str:
+        return _clean_text(v)
+
+    @field_validator("pincode")
+    @classmethod
+    def check_pincode(cls, v: str) -> str:
+        return _validate_pincode(v) or ""
+
+    @field_validator("skills")
+    @classmethod
+    def check_skills(cls, v: list[str]) -> list[str]:
+        return _validate_string_list(v, "skills") or []
+
+    @field_validator("languages")
+    @classmethod
+    def check_languages(cls, v: list[str]) -> list[str]:
+        return _validate_string_list(v, "languages", max_items=15, max_item_len=20) or ["en"]
+
+    @model_validator(mode="after")
+    def check_coords(self) -> "RegisterRequest":
+        _validate_coord_pair(self.lat, self.lng)
+        return self
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
@@ -78,6 +234,21 @@ class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=16, max_length=256)
     new_password: str = Field(min_length=8, max_length=128)
 
+    @field_validator("token")
+    @classmethod
+    def check_token(cls, v: str) -> str:
+        return _validate_required_text(v, "Reset token", 16, 256)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password(cls, v: str) -> str:
+        if v != v.strip():
+            raise ValueError("Password must not start or end with whitespace.")
+        err = validate_password_strength(v)
+        if err:
+            raise ValueError(err)
+        return v
+
 
 class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=16)
@@ -91,9 +262,10 @@ class QrPinUpdateRequest(BaseModel):
     @field_validator("pin")
     @classmethod
     def check_pin_digits(cls, v: str) -> str:
-        if not PIN_PATTERN.fullmatch(v):
+        cleaned = _clean_text(v)
+        if not PIN_PATTERN.fullmatch(cleaned):
             raise ValueError("QR PIN must be 6 to 12 numeric digits.")
-        return v
+        return cleaned
 
 
 # ---------------- Volunteer / User Schemas ----------------
@@ -114,15 +286,65 @@ class VolunteerProfileUpdate(BaseModel):
     notification_prefs: NotificationPrefs | None = None
     preferred_language: LanguageCode | None = None
 
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Full name", 2, 120)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str | None) -> str | None:
+        return _validate_phone(v, "Phone")
+
+    @field_validator("bio", "address")
+    @classmethod
+    def clean_optional_bio_address(cls, v: str | None) -> str | None:
+        return _clean_text(v) if v is not None else None
+
+    @field_validator("city")
+    @classmethod
+    def check_city(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "City", 2, 80, allow_empty=True)
+
+    @field_validator("pincode")
+    @classmethod
+    def check_pincode(cls, v: str | None) -> str | None:
+        return _validate_pincode(v)
+
+    @field_validator("skills")
+    @classmethod
+    def check_skills(cls, v: list[str] | None) -> list[str] | None:
+        return _validate_string_list(v, "skills")
+
+    @field_validator("languages")
+    @classmethod
+    def check_languages(cls, v: list[str] | None) -> list[str] | None:
+        return _validate_string_list(v, "languages", max_items=15, max_item_len=20)
+
+    @model_validator(mode="after")
+    def check_coords(self) -> "VolunteerProfileUpdate":
+        _validate_coord_pair(self.lat, self.lng)
+        return self
+
 
 class UserStatusUpdate(BaseModel):
     status: UserStatus
     reason: str = Field(default="", max_length=300)
 
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, v: str) -> str:
+        return _clean_text(v)
+
 
 class BackgroundCheckUpdate(BaseModel):
     background_check_status: BackgroundCheckStatus
     notes: str = Field(default="", max_length=300)
+
+    @field_validator("notes")
+    @classmethod
+    def clean_notes(cls, v: str) -> str:
+        return _clean_text(v)
 
 
 class UserRoleUpdate(BaseModel):
@@ -147,6 +369,48 @@ class EventCreate(BaseModel):
     volunteers_needed: int = Field(ge=1, le=5000)
     coordinator_ids: list[str] = Field(default_factory=list)
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, v: str) -> str:
+        return _validate_required_text(v, "Event title", 3, 160)
+
+    @field_validator("description")
+    @classmethod
+    def check_description(cls, v: str) -> str:
+        return _validate_required_text(v, "Event description", 10, 4000)
+
+    @field_validator("cause")
+    @classmethod
+    def check_cause(cls, v: str) -> str:
+        return _validate_required_text(v, "Cause", 2, 80)
+
+    @field_validator("address")
+    @classmethod
+    def check_address(cls, v: str) -> str:
+        return _validate_required_text(v, "Address", 3, 240)
+
+    @field_validator("city")
+    @classmethod
+    def check_city(cls, v: str) -> str:
+        return _validate_required_text(v, "City", 2, 80)
+
+    @field_validator("pincode")
+    @classmethod
+    def check_pincode(cls, v: str) -> str:
+        return _validate_pincode(v) or ""
+
+    @field_validator("required_skills")
+    @classmethod
+    def check_required_skills(cls, v: list[str]) -> list[str]:
+        return _validate_string_list(v, "required_skills") or []
+
+    @model_validator(mode="after")
+    def check_schedule_and_coords(self) -> "EventCreate":
+        _validate_coord_pair(self.lat, self.lng)
+        if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+            raise ValueError("Event end time must be after start time.")
+        return self
+
 
 class EventUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=160)
@@ -165,6 +429,49 @@ class EventUpdate(BaseModel):
     volunteers_needed: int | None = Field(default=None, ge=1, le=5000)
     coordinator_ids: list[str] | None = None
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Event title", 3, 160)
+
+    @field_validator("description")
+    @classmethod
+    def check_description(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Event description", 10, 4000)
+
+    @field_validator("cause")
+    @classmethod
+    def check_cause(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Cause", 2, 80)
+
+    @field_validator("address")
+    @classmethod
+    def check_address(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Address", 3, 240)
+
+    @field_validator("city")
+    @classmethod
+    def check_city(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "City", 2, 80)
+
+    @field_validator("pincode")
+    @classmethod
+    def check_pincode(cls, v: str | None) -> str | None:
+        return _validate_pincode(v)
+
+    @field_validator("required_skills")
+    @classmethod
+    def check_required_skills(cls, v: list[str] | None) -> list[str] | None:
+        return _validate_string_list(v, "required_skills")
+
+    @model_validator(mode="after")
+    def check_schedule_and_coords(self) -> "EventUpdate":
+        _validate_coord_pair(self.lat, self.lng)
+        if self.start_at is not None and self.end_at is not None:
+            if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+                raise ValueError("Event end time must be after start time.")
+        return self
+
 
 class EventStatusUpdate(BaseModel):
     status: EventStatus
@@ -178,6 +485,27 @@ class ShiftCreate(BaseModel):
     capacity: int = Field(ge=1, le=1000)
     required_skills: list[str] = Field(default_factory=list)
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, v: str) -> str:
+        return _validate_required_text(v, "Shift title", 2, 120)
+
+    @field_validator("description")
+    @classmethod
+    def clean_desc(cls, v: str) -> str:
+        return _clean_text(v)
+
+    @field_validator("required_skills")
+    @classmethod
+    def check_skills(cls, v: list[str]) -> list[str]:
+        return _validate_string_list(v, "required_skills") or []
+
+    @model_validator(mode="after")
+    def check_times(self) -> "ShiftCreate":
+        if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+            raise ValueError("Shift end time must be after start time.")
+        return self
+
 
 class ShiftUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=120)
@@ -187,16 +515,48 @@ class ShiftUpdate(BaseModel):
     capacity: int | None = Field(default=None, ge=1, le=1000)
     required_skills: list[str] | None = None
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Shift title", 2, 120)
+
+    @field_validator("description")
+    @classmethod
+    def clean_desc(cls, v: str | None) -> str | None:
+        return _clean_text(v) if v is not None else None
+
+    @field_validator("required_skills")
+    @classmethod
+    def check_skills(cls, v: list[str] | None) -> list[str] | None:
+        return _validate_string_list(v, "required_skills")
+
+    @model_validator(mode="after")
+    def check_times(self) -> "ShiftUpdate":
+        if self.start_at is not None and self.end_at is not None:
+            if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+                raise ValueError("Shift end time must be after start time.")
+        return self
+
 
 # ---------------- Applications & Push Schemas ----------------
 class ApplicationCreate(BaseModel):
     preferred_shift_id: str | None = None
     note: str = Field(default="", max_length=600)
 
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, v: str) -> str:
+        return _clean_text(v)
+
 
 class ApplicationReview(BaseModel):
     status: Literal["approved", "rejected"]
     review_note: str = Field(default="", max_length=400)
+
+    @field_validator("review_note")
+    @classmethod
+    def clean_review_note(cls, v: str) -> str:
+        return _clean_text(v)
 
 
 class PushSubscriptionKeys(BaseModel):
@@ -218,6 +578,19 @@ class QrLoginRequest(BaseModel):
     qr_token: str = Field(min_length=20, max_length=2000)
     pin: str = Field(min_length=6, max_length=12)
 
+    @field_validator("qr_token")
+    @classmethod
+    def clean_qr_token(cls, v: str) -> str:
+        return _validate_required_text(v, "QR token", 20, 2000)
+
+    @field_validator("pin")
+    @classmethod
+    def check_pin_digits(cls, v: str) -> str:
+        cleaned = _clean_text(v)
+        if not PIN_PATTERN.fullmatch(cleaned):
+            raise ValueError("QR PIN must be 6 to 12 numeric digits.")
+        return cleaned
+
 
 class VolunteerQrScanRequest(BaseModel):
     qr_token: str = Field(min_length=20, max_length=2000)
@@ -228,12 +601,22 @@ class VolunteerQrScanRequest(BaseModel):
     lng: float | None = Field(default=None, ge=-180, le=180)
     scanned_at_offline: datetime | None = None
 
+    @model_validator(mode="after")
+    def check_coords(self) -> "VolunteerQrScanRequest":
+        _validate_coord_pair(self.lat, self.lng)
+        return self
+
 
 class EventSelfCheckInRequest(BaseModel):
     qr_token: str = Field(min_length=20, max_length=2000)
     shift_id: str | None = None
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def check_coords(self) -> "EventSelfCheckInRequest":
+        _validate_coord_pair(self.lat, self.lng)
+        return self
 
 
 class ManualAttendanceRequest(BaseModel):
@@ -244,11 +627,30 @@ class ManualAttendanceRequest(BaseModel):
     check_out_at: datetime
     notes: str = Field(default="", max_length=500)
 
+    @field_validator("notes")
+    @classmethod
+    def clean_notes(cls, v: str) -> str:
+        return _clean_text(v)
+
+    @model_validator(mode="after")
+    def check_duration(self) -> "ManualAttendanceRequest":
+        delta = (_ensure_utc(self.check_out_at) - _ensure_utc(self.check_in_at)).total_seconds()
+        if delta <= 0:
+            raise ValueError("Check-out time must be after check-in time.")
+        if delta > 48 * 3600:
+            raise ValueError("Attendance shift duration cannot exceed 48 hours.")
+        return self
+
 
 class AttendanceApprovalRequest(BaseModel):
     approval_status: Literal["approved", "adjusted", "rejected"]
     adjusted_hours: float | None = Field(default=None, ge=0.0, le=48.0)
     notes: str = Field(default="", max_length=500)
+
+    @field_validator("notes")
+    @classmethod
+    def clean_notes(cls, v: str) -> str:
+        return _clean_text(v)
 
 
 # ---------------- Phase 4 Schemas ----------------
@@ -260,20 +662,51 @@ class AnnouncementCreate(BaseModel):
     target_role: Literal["all", "volunteer", "coordinator"] = "all"
     pinned: bool = False
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, v: str) -> str:
+        return _validate_required_text(v, "Announcement title", 3, 160)
+
+    @field_validator("body")
+    @classmethod
+    def check_body(cls, v: str) -> str:
+        return _validate_required_text(v, "Announcement message", 5, 4000)
+
+    @model_validator(mode="after")
+    def check_event_scope(self) -> "AnnouncementCreate":
+        if self.scope == "event" and not _clean_text(self.event_id or ""):
+            raise ValueError("An event must be selected for event-scoped announcements.")
+        return self
+
 
 class EventMessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def check_content(cls, v: str) -> str:
+        return _validate_required_text(v, "Message", 1, 2000)
 
 
 class BulkCommunicationRequest(BaseModel):
     subject: str = Field(min_length=3, max_length=160)
     body: str = Field(min_length=5, max_length=5000)
-    channels: list[Literal["email", "sms", "in_app"]] = Field(default_factory=lambda: ["email", "in_app"])
+    channels: list[Literal["email", "sms", "in_app"]] = Field(default_factory=lambda: ["email", "in_app"], min_length=1)
     role: UserRole | None = "volunteer"
     status_filter: UserStatus | None = "approved"
     city: str | None = None
     skill: str | None = None
     event_id: str | None = None
+
+    @field_validator("subject")
+    @classmethod
+    def check_subject(cls, v: str) -> str:
+        return _validate_required_text(v, "Subject", 3, 160)
+
+    @field_validator("body")
+    @classmethod
+    def check_body(cls, v: str) -> str:
+        return _validate_required_text(v, "Message body", 5, 5000)
 
 
 class EmergencyCalloutCreate(BaseModel):
@@ -288,6 +721,31 @@ class EmergencyCalloutCreate(BaseModel):
     required_skills: list[str] = Field(default_factory=list)
     event_id: str | None = None
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, v: str) -> str:
+        return _validate_required_text(v, "Call-out title", 3, 160)
+
+    @field_validator("message")
+    @classmethod
+    def check_message(cls, v: str) -> str:
+        return _validate_required_text(v, "Call-out message", 5, 2000)
+
+    @field_validator("pincode")
+    @classmethod
+    def check_pincode(cls, v: str | None) -> str | None:
+        return _validate_pincode(v)
+
+    @field_validator("required_skills")
+    @classmethod
+    def check_skills(cls, v: list[str]) -> list[str]:
+        return _validate_string_list(v, "required_skills") or []
+
+    @model_validator(mode="after")
+    def check_coords(self) -> "EmergencyCalloutCreate":
+        _validate_coord_pair(self.lat, self.lng)
+        return self
+
 
 class FeedbackCreate(BaseModel):
     rating: int = Field(ge=1, le=5)
@@ -295,6 +753,11 @@ class FeedbackCreate(BaseModel):
     safety_rating: int = Field(ge=1, le=5)
     comment: str = Field(default="", max_length=2000)
     anonymous: bool = False
+
+    @field_validator("comment")
+    @classmethod
+    def clean_comment(cls, v: str) -> str:
+        return _clean_text(v)
 
 
 # ---------------- Document Serializers ----------------
