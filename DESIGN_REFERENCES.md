@@ -38,4 +38,11 @@
   - **Prompt-Free Staff Review:** Replaces blocking `window.prompt` calls with an accessible inline hours-adjustment row/panel with `0 < hours <= 48` validation and per-row submission lock.
   - **Responsive Ledger:** Renders stacked cards on mobile (`< 768px`) to prevent horizontal cramping at `360px`, and a full tabular ledger on tablet/desktop (`>= 768px`) with certificate PDF downloads.
 
+## 5. Announcements & Emergency Communications (`CommunicationsPage`)
+- **Pattern References:** Linear/Slack inbox announcement stream, Notion/Alertmanager incident call-out cards, Stripe multi-channel dispatch composer.
+- **Structural Decisions:**
+  - **Accessible Tablist & KPI Strip:** Three `StatCard` metrics (Announcements, Pinned Notices, Emergency Call-Outs) paired with an ARIA `tablist`/`tabpanel` switcher across Announcements, Emergency Call-Outs, and Admin Bulk Dispatch.
+  - **Pinned & Scoped Notice Cards:** Uses `StaggerList` `Card` items with pinned visual accents, scope/audience chips, `break-words` text wrapping at `360px`, and `formatIndianDateTime` timestamps.
+  - **Validated Composers with Custom Selects:** Replaces all native `<select>` elements across Announcement Composer, Emergency Call-Out broadcast (`critical`/`high` urgency, `1-100 km` radius), and Admin Bulk Messaging (`any` sentinel mapped to `null`) with `@/components/ui/select` and loading locks.
+
 
