@@ -1,12 +1,104 @@
 @import "leaflet/dist/leaflet.css";
+@import "lenis/dist/lenis.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  :root {
+    --background: 36 33% 95%;        /* #f7f2ec warm Ankra cream */
+    --foreground: 145 24% 14%;       /* #1b2c22 deep botanical ink */
+    --card: 40 38% 98%;              /* #fcfaf6 soft elevated ivory */
+    --card-foreground: 145 24% 14%;
+    --popover: 40 38% 98%;
+    --popover-foreground: 145 24% 14%;
+    --primary: 152 39% 25%;          /* #275942 SevaConnect forest emerald */
+    --primary-foreground: 38 40% 97%;
+    --secondary: 66 34% 83%;         /* #dfe2bf warm Ankra sage wash */
+    --secondary-foreground: 145 25% 18%;
+    --muted: 38 22% 90%;             /* #ece6dc warm stone */
+    --muted-foreground: 145 11% 36%;
+    --accent: 68 25% 78%;            /* #cfd4b4 botanical mist */
+    --accent-foreground: 145 25% 16%;
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 42 20% 82%;            /* #d9d5c8 warm hairline */
+    --input: 42 20% 80%;
+    --ring: 152 39% 30%;
+    --radius: 0.9rem;
+  }
+
+  .dark {
+    --background: 154 24% 7%;        /* #0d1612 deep botanical slate */
+    --foreground: 38 28% 92%;        /* #efeae1 warm off-white ink */
+    --card: 153 20% 11%;             /* #16221c elevated forest card */
+    --card-foreground: 38 28% 92%;
+    --popover: 153 20% 11%;
+    --popover-foreground: 38 28% 92%;
+    --primary: 152 46% 52%;          /* #4bbd86 luminous emerald-sage */
+    --primary-foreground: 154 32% 8%;
+    --secondary: 150 18% 17%;        /* #24332b dark sage surface */
+    --secondary-foreground: 38 28% 92%;
+    --muted: 152 16% 16%;
+    --muted-foreground: 140 12% 68%;
+    --accent: 148 22% 20%;
+    --accent-foreground: 38 28% 94%;
+    --destructive: 0 68% 54%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 150 16% 20%;           /* #2a3b32 muted pine border */
+    --input: 150 16% 22%;
+    --ring: 152 46% 52%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  /* Ankra-inspired organic SVG/CSS masks for photography and editorial containers */
+  .organic-mask-leaf {
+    border-radius: 56% 44% 62% 38% / 44% 58% 42% 56%;
+  }
+
+  .organic-mask-pebble {
+    border-radius: 64% 36% 47% 53% / 40% 52% 48% 60%;
+  }
+
+  .organic-mask-arch {
+    border-radius: 50% 50% 1.25rem 1.25rem / 38% 38% 1.25rem 1.25rem;
+  }
+}
+
 .leaflet-container {
   z-index: 1;
   font-family: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {

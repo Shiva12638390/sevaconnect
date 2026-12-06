@@ -1,8 +1,14 @@
+import path from "path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src")
+    }
+  },
   plugins: [
     react(),
     VitePWA({
@@ -15,8 +21,8 @@ export default defineConfig({
         name: "SevaConnect — NGO Volunteer Portal",
         short_name: "SevaConnect",
         description: "Volunteer discovery, shift scheduling, nearby events map, and verified NGO coordination.",
-        theme_color: "#0f766e",
-        background_color: "#f8fafc",
+        theme_color: "#275942",
+        background_color: "#f7f2ec",
         display: "standalone",
         start_url: "/",
         icons: [

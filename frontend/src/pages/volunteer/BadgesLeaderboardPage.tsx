@@ -36,8 +36,7 @@ interface LeaderboardRow {
 
 export function BadgesLeaderboardPage() {
   const { user } = useAuth();
-  const { t, i18n } = useTranslation();
-  const isHi = i18n.language === "hi";
+  const { t } = useTranslation();
 
   const [me, setMe] = useState<GamificationMe | null>(null);
   const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
@@ -121,8 +120,7 @@ export function BadgesLeaderboardPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-bold text-sm">{isHi ? m.title_hi : m.title}</div>
-                      <div className="text-[11px] text-slate-500">{isHi ? m.title : m.title_hi}</div>
+                      <div className="font-bold text-sm">{m.title}</div>
                     </div>
                     <Medal className={`h-5 w-5 shrink-0 ${m.earned ? "text-amber-500" : "text-slate-400"}`} />
                   </div>

@@ -92,6 +92,7 @@ export function LoginPage() {
   }, [googleClientId]);
 
   const quickFill = (demoEmail: string) => {
+    if (!import.meta.env.DEV) return;
     setEmail(demoEmail);
     setPassword("Password123!");
   };
@@ -255,34 +256,36 @@ export function LoginPage() {
           </div>
         )}
 
-        <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Seeded Demo Quick Fill (Password123!)
+        {import.meta.env.DEV && (
+          <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              Seeded Demo Quick Fill (Password123!)
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => quickFill("admin@sevaconnect.org")}
+                className="rounded-lg border border-slate-200 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => quickFill("coord.north@sevaconnect.org")}
+                className="rounded-lg border border-slate-200 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                Coordinator
+              </button>
+              <button
+                type="button"
+                onClick={() => quickFill("priya.sharma@example.org")}
+                className="rounded-lg border border-slate-200 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                Volunteer
+              </button>
+            </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => quickFill("admin@sevaconnect.org")}
-              className="rounded-lg border border-slate-200 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => quickFill("coord.north@sevaconnect.org")}
-              className="rounded-lg border border-slate-200 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              Coordinator
-            </button>
-            <button
-              type="button"
-              onClick={() => quickFill("priya.sharma@example.org")}
-              className="rounded-lg border border-slate-200 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              Volunteer
-            </button>
-          </div>
-        </div>
+        )}
 
         <p className="mt-5 text-center text-xs text-slate-500">
           {t("auth.noAccount")}{" "}
