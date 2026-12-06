@@ -59,4 +59,10 @@
   - **Admin Command Center (`AdminDashboardPage`):** Uses a 4-column `StatCard` KPI header strip, interactive Pending Volunteer Approvals queue with per-row approval loading locks, Recent Notification Outbox feed (`formatIndianDateTime`), and a responsive events overview (`<768px` mobile cards and desktop table).
   - **Volunteer Roster & Reports (`AdminVolunteersPage`, `ReportsPage`):** Replaces all native `<select>` elements with accessible `@/components/ui/select`, adds responsive mobile cards + desktop table on the volunteer directory, adds an explicit `ConfirmDialog` for QR revocation, and wraps export controls in structured `Card` panels.
 
+## 8. Landing Experience (`LandingPage`)
+- **Pattern References:** Humanise Digital (kinetic display typography, scroll-scrubbed marquee tracks, dark matrix showcase) blended with Ankra (warm editorial Fraunces serif accents, organic pill geometry, approachable tone) strictly within SevaConnect's teal and ember color palette and original copy.
+- **Structural Decisions:**
+  - **Landmark & Reduced-Motion Hygiene:** Adds a `Skip to main content` link and explicit `<main id="main-content">` landmark before `<footer>`; skips mounting lazy `VantaDotsBg` (`three@0.134.0`) entirely when `prefers-reduced-motion` or low-power mode is active.
+  - **Design-System Parity:** Replaces custom cause pills with semantic `CauseBadge` components, formats hero counters and roster capacities with `formatIndianNumber` / `formatIndianDate`, removes leftover untranslated strings from showcase arrays, and tunes card spacing for clean `360px` readability.
+
 

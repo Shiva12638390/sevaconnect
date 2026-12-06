@@ -23,6 +23,7 @@ import { apiFetch } from "../../api/client";
 import SplitText from "../../components/SplitText";
 import SpotlightCard from "../../components/SpotlightCard";
 import TiltedCard from "../../components/TiltedCard";
+import { CauseBadge } from "../../components/shared/CauseBadge";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Marquee } from "../../components/ui/marquee";
@@ -33,7 +34,7 @@ import { LandingPreloader } from "../../components/landing/LandingPreloader";
 import { SmoothScrollProvider } from "../../components/landing/SmoothScrollProvider";
 import { useLowPowerDevice, usePrefersReducedMotion } from "../../components/landing/usePrefersReducedMotion";
 import { useTheme } from "../../contexts/ThemeContext";
-import { formatIndianDate } from "../../lib/formatters";
+import { formatIndianDate, formatIndianNumber } from "../../lib/formatters";
 import { EventItem } from "../../types";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -41,19 +42,18 @@ gsap.registerPlugin(ScrollTrigger, useGSAP);
 const VantaDotsBg = lazy(() => import("../../components/landing/VantaDotsBg"));
 
 const PARTNER_NGOS = [
-  { name: "GreenRoots Trust", nameHi: "ग्रीनरूट्स ट्रस्ट", sector: "Urban Forestry" },
-  { name: "Annapurna Seva", nameHi: "अन्नपूर्णा सेवा", sector: "Food Relief" },
-  { name: "VidyaDeep Collective", nameHi: "विद्यादीप समूह", sector: "Education" },
-  { name: "Prana Medical Net", nameHi: "प्राण स्वास्थ्य नेटवर्क", sector: "Healthcare" },
-  { name: "NadiClean Initiative", nameHi: "नदीस्वच्छ पहल", sector: "Watershed" },
-  { name: "Aasha Care Circle", nameHi: "आशा केयर सर्कल", sector: "Elder Care" }
+  { name: "GreenRoots Trust", sector: "Urban Forestry" },
+  { name: "Annapurna Seva", sector: "Food Relief" },
+  { name: "VidyaDeep Collective", sector: "Education" },
+  { name: "Prana Medical Net", sector: "Healthcare" },
+  { name: "NadiClean Initiative", sector: "Watershed" },
+  { name: "Aasha Care Circle", sector: "Elder Care" }
 ];
 
 const SHOWCASE_FALLBACKS = [
   {
     id: "preview-1",
     title: "Mobile First-Aid & Nutrition Outreach",
-    titleHi: "मोबाइल प्राथमिक चिकित्सा व पोषण अभियान",
     cause: "Healthcare",
     city: "New Delhi",
     open_spots: 14,
@@ -66,7 +66,6 @@ const SHOWCASE_FALLBACKS = [
   {
     id: "preview-2",
     title: "Evening Community Classroom Drive",
-    titleHi: "संध्या सामुदायिक शिक्षा अभियान",
     cause: "Education",
     city: "Pune",
     open_spots: 9,
@@ -74,12 +73,11 @@ const SHOWCASE_FALLBACKS = [
     volunteers_needed: 20,
     start_at: "2026-12-14T16:00:00Z",
     description:
-      "Pair bilingual math and reading mentors with neighborhood learning centers using conflict-free shifts."
+      "Pair community math and reading mentors with neighborhood learning centers using conflict-free shifts."
   },
   {
     id: "preview-3",
     title: "Urban Tree Belt & Catchment Drive",
-    titleHi: "शहरी वृक्षारोपण व जल संरक्षण पहल",
     cause: "Environment",
     city: "Bengaluru",
     open_spots: 18,
@@ -92,8 +90,7 @@ const SHOWCASE_FALLBACKS = [
   {
     id: "preview-4",
     title: "Winter Warmth & Disaster Readiness Kit",
-    titleHi: "शीतकालीन सहायता व आपदा तैयारी अभियान",
-    cause: "Relief",
+    cause: "Disaster Relief",
     city: "Jaipur",
     open_spots: 12,
     approved_count: 18,
@@ -352,10 +349,17 @@ export function LandingPage() {
   return (
     <SmoothScrollProvider>
       <div ref={pageRef} className="relative overflow-x-clip bg-background text-foreground">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-teal-700 focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <LandingPreloader />
         <FloatingPillMenu />
 
-        {/* 1. HERO: BOLD HEADLINE REVEAL + TEAL & ORANGE ATMOSPHERE + IMPACT COUNTERS */}
+        <main id="main-content" tabIndex={-1} className="outline-none">
+          {/* 1. HERO: BOLD HEADLINE REVEAL + TEAL & ORANGE ATMOSPHERE + IMPACT COUNTERS */}
         <section
           id="hero"
           className="relative flex min-h-[88vh] flex-col justify-between overflow-hidden border-b border-border bg-gradient-to-br from-teal-50/80 via-background to-ember-50/60 px-4 pb-12 pt-10 dark:from-[#07161a] dark:via-background dark:to-[#1a110a] sm:px-8 sm:pt-14"
@@ -407,7 +411,10 @@ export function LandingPage() {
               )}
 
               <p className="hero-stagger mt-6 max-w-2xl text-lg font-medium leading-relaxed text-foreground/85 sm:text-2xl">
-                Serve local communities with clarity — uniting nearby event discovery, conflict-free shifts, and offline QR verification.
+                <span className="font-serif italic text-teal-800 dark:text-teal-200">
+                  Serve local communities with clarity
+                </span>{" "}
+                — uniting nearby event discovery, conflict-free shifts, and offline QR verification.
               </p>
 
               <div className="hero-stagger mt-8 flex flex-wrap items-center gap-4">
@@ -444,16 +451,16 @@ export function LandingPage() {
               <div className="grid flex-1 grid-cols-2 gap-6 sm:grid-cols-4">
                 <div>
                   <div className="font-mono text-2xl font-extrabold tabular-nums text-teal-700 dark:text-teal-300 sm:text-3xl">
-                    {statCounts.volunteers}+
+                    {formatIndianNumber(statCounts.volunteers)}+
                   </div>
                   <div className="mt-1 h-0.5 w-10 rounded-full bg-ember-500" />
                   <div className="mt-1.5 text-xs font-medium text-muted-foreground">
-                    Seeded Volunteers
+                    Verified Volunteers
                   </div>
                 </div>
                 <div>
                   <div className="font-mono text-2xl font-extrabold tabular-nums text-foreground sm:text-3xl">
-                    {statCounts.initiatives}
+                    {formatIndianNumber(statCounts.initiatives)}
                   </div>
                   <div className="mt-1 h-0.5 w-10 rounded-full bg-teal-500" />
                   <div className="mt-1.5 text-xs font-medium text-muted-foreground">
@@ -462,7 +469,7 @@ export function LandingPage() {
                 </div>
                 <div>
                   <div className="font-mono text-2xl font-extrabold tabular-nums text-ember-600 dark:text-ember-400 sm:text-3xl">
-                    {statCounts.hours}+
+                    {formatIndianNumber(statCounts.hours)}+
                   </div>
                   <div className="mt-1 h-0.5 w-10 rounded-full bg-ember-500" />
                   <div className="mt-1.5 text-xs font-medium text-muted-foreground">
@@ -471,7 +478,7 @@ export function LandingPage() {
                 </div>
                 <div>
                   <div className="font-mono text-2xl font-extrabold tabular-nums text-foreground sm:text-3xl">
-                    {statCounts.cities}
+                    {formatIndianNumber(statCounts.cities)}
                   </div>
                   <div className="mt-1 h-0.5 w-10 rounded-full bg-teal-500" />
                   <div className="mt-1.5 text-xs font-medium text-muted-foreground">
@@ -552,16 +559,16 @@ export function LandingPage() {
                     radius="1.5rem"
                     className="w-full"
                   >
-                    <div className="flex h-full w-full flex-col justify-between rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm">
+                    <div className="flex h-full w-full flex-col justify-between rounded-3xl border border-border bg-card p-5 sm:p-7 shadow-sm">
                       <div className="flex items-start justify-between gap-3">
                         <span
-                          className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${
+                          className={`inline-flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl ${
                             isOrange
                               ? "bg-ember-100 text-ember-600 dark:bg-ember-700/30 dark:text-ember-300"
                               : "bg-teal-100 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300"
                           }`}
                         >
-                          <Icon className="h-6 w-6" />
+                          <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
                         </span>
                         <Badge
                           variant="outline"
@@ -575,9 +582,9 @@ export function LandingPage() {
                         </Badge>
                       </div>
 
-                      <div className="mt-6">
-                        <h3 className="text-xl font-bold text-foreground">{p.title}</h3>
-                        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{p.desc}</p>
+                      <div className="mt-4">
+                        <h3 className="text-lg sm:text-xl font-bold text-foreground">{p.title}</h3>
+                        <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-muted-foreground">{p.desc}</p>
                       </div>
                     </div>
                   </TiltedCard>
@@ -592,16 +599,18 @@ export function LandingPage() {
           id="vanta-dots"
           className="relative overflow-hidden border-y border-teal-500/20 bg-[#071115] py-20 text-white sm:py-28"
         >
-          <Suspense
-            fallback={
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-[#071115]"
-              />
-            }
-          >
-            <VantaDotsBg />
-          </Suspense>
+          {!reducedMotion && !lowPower && (
+            <Suspense
+              fallback={
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[#071115]"
+                />
+              }
+            >
+              <VantaDotsBg />
+            </Suspense>
+          )}
 
           <div
             aria-hidden="true"
@@ -633,10 +642,11 @@ export function LandingPage() {
                     <button
                       key={ev.id}
                       type="button"
+                      aria-pressed={isActive}
                       onMouseEnter={() => setActiveShowcaseIdx(idx)}
                       onFocus={() => setActiveShowcaseIdx(idx)}
                       onClick={() => setActiveShowcaseIdx(idx)}
-                      className={`group flex w-full items-center justify-between gap-4 px-4 py-5 text-left transition ${
+                      className={`group flex w-full items-center justify-between gap-4 px-4 py-5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-400 ${
                         isActive ? "bg-teal-950/65" : "hover:bg-white/5"
                       }`}
                     >
@@ -672,16 +682,14 @@ export function LandingPage() {
                   ref={showcasePreviewRef}
                   className="rounded-3xl border border-white/15 bg-[#0b1a1f]/90 p-7 shadow-2xl backdrop-blur-md lg:col-span-5"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-teal-500/20 px-3 py-1 text-xs font-semibold text-teal-300">
-                      {activeShowcase.cause}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CauseBadge cause={activeShowcase.cause} size="sm" />
                     <span className="rounded-full bg-ember-500/20 px-3 py-1 text-xs font-semibold text-ember-300">
-                      {activeShowcase.open_spots} spots open
+                      {formatIndianNumber(activeShowcase.open_spots)} spots open
                     </span>
                   </div>
 
-                  <h3 className="mt-5 text-2xl font-bold leading-snug text-white">
+                  <h3 className="mt-5 text-2xl font-bold leading-snug text-white [overflow-wrap:anywhere]">
                     {activeShowcase.title}
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-slate-300">
@@ -702,7 +710,7 @@ export function LandingPage() {
                     <div className="flex justify-between">
                       <span>Roster</span>
                       <span className="font-semibold text-teal-300">
-                        {activeShowcase.approved_count}/{activeShowcase.volunteers_needed}
+                        {formatIndianNumber(activeShowcase.approved_count)}/{formatIndianNumber(activeShowcase.volunteers_needed)}
                       </span>
                     </div>
                   </div>
@@ -780,19 +788,17 @@ export function LandingPage() {
                   intensity={theme === "dark" ? 0.16 : 0.12}
                   className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge variant="secondary" className="bg-teal-100 text-teal-900 dark:bg-teal-950/60 dark:text-teal-200">
-                        {ev.cause}
-                      </Badge>
+                      <CauseBadge cause={ev.cause} size="sm" />
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-ember-600 dark:text-ember-400">
-                        <Users className="h-3.5 w-3.5" /> {ev.open_spots} open
+                        <Users className="h-3.5 w-3.5" /> {formatIndianNumber(ev.open_spots)} open
                       </span>
                     </div>
-                    <h3 className="mt-4 text-lg font-bold text-foreground">{ev.title}</h3>
+                    <h3 className="mt-4 text-lg font-bold text-foreground line-clamp-2 [overflow-wrap:anywhere]">{ev.title}</h3>
                     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <MapPin className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                      <span className="truncate">
                         {ev.city} · {formatIndianDate(ev.start_at)}
                       </span>
                     </div>
@@ -962,6 +968,7 @@ export function LandingPage() {
             </Marquee>
           </div>
         </section>
+        </main>
 
         {/* 6. FOOTER */}
         <footer className="border-t border-border bg-teal-950 px-4 py-14 text-slate-100 sm:px-8">
@@ -971,17 +978,17 @@ export function LandingPage() {
                 <HeartHandshake className="h-4 w-4 text-ember-400" />
                 <span>SevaConnect</span>
               </div>
-              <p className="mt-2 max-w-md text-sm text-slate-300">
+              <p className="mt-2 max-w-md text-sm text-slate-200">
                 Empowering local NGO chapters and field volunteers with reliable shift coordination and verified hours.
               </p>
             </div>
-            <div className="flex flex-wrap gap-6 text-xs text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
+            <div className="flex flex-wrap gap-6 text-xs text-slate-200">
+              <a href="mailto:hello@sevaconnect.org" className="inline-flex items-center gap-1.5 hover:text-white hover:underline">
                 <Mail className="h-3.5 w-3.5 text-teal-300" /> hello@sevaconnect.org
-              </span>
-              <span className="inline-flex items-center gap-1.5">
+              </a>
+              <a href="tel:+911140892400" className="inline-flex items-center gap-1.5 hover:text-white hover:underline">
                 <Phone className="h-3.5 w-3.5 text-ember-400" /> +91 (011) 4089-2400
-              </span>
+              </a>
               <ShieldCheck className="h-4 w-4 text-teal-400" aria-hidden="true" />
             </div>
           </div>
