@@ -21,8 +21,8 @@ export default defineConfig({
         name: "SevaConnect — NGO Volunteer Portal",
         short_name: "SevaConnect",
         description: "Volunteer discovery, shift scheduling, nearby events map, and verified NGO coordination.",
-        theme_color: "#275942",
-        background_color: "#f7f2ec",
+        theme_color: "#0f766e",
+        background_color: "#f8fbfb",
         display: "standalone",
         start_url: "/",
         icons: [
@@ -50,6 +50,23 @@ export default defineConfig({
       "/ws": {
         target: "ws://127.0.0.1:8000",
         ws: true
+      }
+    }
+  },
+  build: {
+    // three@0.134.0 (used only by lazy VantaDotsBg on Landing hero scroll) is ~614 kB minified
+    chunkSizeWarningLimit: 650,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (id.includes("react-dom") || id.includes("react-router-dom") || /node_modules[\\/]react[\\/]/.test(id)) {
+            return "vendor-react";
+          }
+          if (id.includes("i18next")) {
+            return "vendor-i18n";
+          }
+        }
       }
     }
   }
