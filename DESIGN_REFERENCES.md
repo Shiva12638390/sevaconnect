@@ -45,4 +45,11 @@
   - **Pinned & Scoped Notice Cards:** Uses `StaggerList` `Card` items with pinned visual accents, scope/audience chips, `break-words` text wrapping at `360px`, and `formatIndianDateTime` timestamps.
   - **Validated Composers with Custom Selects:** Replaces all native `<select>` elements across Announcement Composer, Emergency Call-Out broadcast (`critical`/`high` urgency, `1-100 km` radius), and Admin Bulk Messaging (`any` sentinel mapped to `null`) with `@/components/ui/select` and loading locks.
 
+## 6. Event Discovery, Nearby Map & Detail (`EventsPage`, `NearbyEventsPage`, `EventDetailPage`)
+- **Pattern References:** Eventbrite opportunity marketplace cards, Meetup split map-and-list discovery, Stripe/Linear structured detail headers with safe destructive confirmation dialogs.
+- **Structural Decisions:**
+  - **Cause-Coded Opportunity Cards (`EventsPage`):** Pairs `CauseBadge` + `StatusBadge` headers, Indian-formatted schedules (`formatIndianDateTime`) and capacities (`formatIndianNumber`), skill tags, loading skeletons, and filter-reset `EmptyState`.
+  - **Preserved Geocoded Map Split (`NearbyEventsPage`):** Keeps manual city/pincode geocoding (`resolveManualLocation`), GPS reverse-geocode (`reverseGeocodeCoords`), single-source `searchLocation`, custom `Select` controls, and `[overflow-wrap:anywhere]` intact while adding `PageHeader`, `CauseBadge`, `formatDistanceKm`, `Skeleton`, and `EmptyState`.
+  - **Confirmed Application & Shift Controls (`EventDetailPage`):** Groups hero metadata (`CauseBadge`, location, `formatIndianTimeRange`, spot counts), adds loading states for apply/shift actions, uses an accessible `ConfirmDialog` for application withdrawals, and presents structured shift cards above the interactive `NearbyMap`, feedback, and chat panels.
+
 

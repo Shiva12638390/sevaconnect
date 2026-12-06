@@ -1,14 +1,30 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
-import { AlertTriangle, Calendar, MapPin, Navigation } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  Clock,
+  MapPin,
+  Navigation,
+  Users
+} from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { EventChatPanel } from "../../components/chat/EventChatPanel";
 import { EventFeedbackPanel } from "../../components/events/EventFeedbackPanel";
 import { buildDirectionsUrl, NearbyMap } from "../../components/map/NearbyMap";
+import { PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
+import { CauseBadge } from "../../components/shared/CauseBadge";
+import { ConfirmDialog } from "../../components/shared/ConfirmDialog";
+import { EmptyState } from "../../components/shared/EmptyState";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Button } from "../../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
+import { Input } from "../../components/ui/input";
+import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatIndianTimeRange } from "../../lib/formatters";
+import { formatIndianNumber, formatIndianTimeRange } from "../../lib/formatters";
 import { ApplicationItem, EventItem, ShiftItem } from "../../types";
 
 export function EventDetailPage() {
@@ -22,9 +38,15 @@ export function EventDetailPage() {
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [applying, setApplying] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [confirmWithdrawOpen, setConfirmWithdrawOpen] = useState(false);
+  const [shiftingId, setShiftingId] = useState<string | null>(null);
 
   const loadAll = async () => {
     if (!id) return;
+    setLoading(true);
     try {
       const [ev, sh] = await Promise.all([
         apiFetch<EventItem>(`/events/${id}`),
@@ -40,6 +62,8 @@ export function EventDetailPage() {
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to load event.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -51,34 +75,44 @@ export function EventDetailPage() {
     if (!id) return;
     setError("");
     setMessage("");
+    setApplying(true);
     try {
       const res = await apiFetch<ApplicationItem>(`/events/${id}/apply`, {
         method: "POST",
-        body: JSON.stringify({ note })
+        body: JSON.stringify({ note: note.trim() })
       });
       setMyApp(res);
+      setNote("");
       setMessage("Application submitted! An Admin or Coordinator will review it shortly.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not submit application.");
+    } finally {
+      setApplying(false);
     }
   };
 
   const handleWithdraw = async () => {
     if (!myApp) return;
     setError("");
+    setMessage("");
+    setWithdrawing(true);
     try {
       await apiFetch(`/applications/${myApp.id}`, { method: "DELETE" });
       setMyApp(null);
+      setConfirmWithdrawOpen(false);
       setMessage("Application withdrawn.");
-      loadAll();
+      await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to withdraw.");
+    } finally {
+      setWithdrawing(false);
     }
   };
 
   const handleShiftToggle = async (shift: ShiftItem) => {
     setError("");
     setMessage("");
+    setShiftingId(shift.id);
     try {
       const method = shift.is_signed_up ? "DELETE" : "POST";
       await apiFetch(`/shifts/${shift.id}/signup`, { method });
@@ -86,178 +120,281 @@ export function EventDetailPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Shift action failed.");
+    } finally {
+      setShiftingId(null);
     }
   };
 
+  if (loading && !event) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-56 w-full rounded-2xl" />
+        <Skeleton className="h-44 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
   if (!event) {
-    return <div className="p-8 text-center text-sm text-slate-500">{error || t("common.loading")}</div>;
+    return (
+      <EmptyState
+        icon={<AlertTriangle className="h-5 w-5 text-rose-600" />}
+        title="Unable to load event"
+        description={error || "The requested event could not be found."}
+        action={
+          <Link
+            to="/events"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Events
+          </Link>
+        }
+      />
+    );
   }
 
   const locationSummary = `${event.address}, ${event.city}${event.pincode ? ` (${event.pincode})` : ""}`;
 
   return (
-    <div className="min-w-0 space-y-6">
-      <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-400">
-              {event.cause}
-            </span>
-            <h1
-              title={event.title}
-              className="mt-1 text-2xl font-bold [overflow-wrap:anywhere]"
-            >
-              {event.title}
-            </h1>
-            <div className="mt-2 flex min-w-0 flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-500">
-              <span
-                title={locationSummary}
-                className="inline-flex min-w-0 max-w-full items-center gap-1 [overflow-wrap:anywhere]"
-              >
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{locationSummary}</span>
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1">
-                <Calendar className="h-3.5 w-3.5 shrink-0" /> {formatIndianTimeRange(event.start_at, event.end_at)}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <StatusBadge value={event.status} />
-            {event.lat !== null && event.lng !== null && (
-              <a
-                href={buildDirectionsUrl(event.lat, event.lng)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                <Navigation className="h-3.5 w-3.5" /> {t("nearby.getDirections")}
-              </a>
-            )}
-          </div>
+    <PageTransition>
+      <div className="min-w-0 space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            to="/events"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 transition hover:text-teal-700 dark:text-slate-300 dark:hover:text-teal-400"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Volunteer Opportunities
+          </Link>
         </div>
 
-        <p className="mt-4 text-sm leading-relaxed text-slate-700 [overflow-wrap:anywhere] dark:text-slate-300">
-          {event.description}
-        </p>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          {event.required_skills.map((s) => (
-            <span key={s} className="max-w-full truncate rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
-              {s.replace(/_/g, " ")}
-            </span>
-          ))}
-        </div>
-
-        {error && (
-          <div className="mt-4 flex min-w-0 items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{error}</span>
-          </div>
-        )}
-        {message && (
-          <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800 [overflow-wrap:anywhere] dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
-            {message}
-          </div>
-        )}
-
-        {user?.role === "volunteer" && (
-          <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
-            {myApp ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Application Status:</span>
-                  <StatusBadge value={myApp.status} />
+        {/* Hero Summary Card */}
+        <Card className="overflow-hidden">
+          <CardContent className="p-5 sm:p-6">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <CauseBadge cause={event.cause} />
+                  <StatusBadge value={event.status} />
                 </div>
-                <button
-                  onClick={handleWithdraw}
-                  className="shrink-0 rounded-xl border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
-                >
-                  {t("events.withdraw")}
-                </button>
-              </div>
-            ) : (
-              <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-                <input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Optional note about your skills or availability..."
-                  className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
-                <button
-                  onClick={handleApply}
-                  disabled={event.status !== "open"}
-                  className="shrink-0 rounded-xl bg-teal-700 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-                >
-                  {t("events.apply")}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
 
-      {/* Shifts Section */}
-      <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-lg font-bold">{t("events.shiftsTitle")}</h2>
-        {user?.role === "volunteer" && myApp?.status !== "approved" && (
-          <p className="mt-1 text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-300">{t("events.shiftApprovedHint")}</p>
-        )}
-        <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
-          {shifts.map((sh) => (
-            <div key={sh.id} className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-              <div className="min-w-0">
-                <div className="flex min-w-0 items-start justify-between gap-2">
-                  <div title={sh.title} className="min-w-0 flex-1 text-sm font-semibold line-clamp-2 [overflow-wrap:anywhere]">
-                    {sh.title}
-                  </div>
-                  <span className="shrink-0 whitespace-nowrap text-xs font-medium text-slate-500">
-                    {sh.assigned_count}/{sh.capacity} filled
+                <h1
+                  title={event.title}
+                  className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl [overflow-wrap:anywhere] dark:text-slate-100"
+                >
+                  {event.title}
+                </h1>
+
+                <div className="flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span
+                    title={locationSummary}
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 [overflow-wrap:anywhere]"
+                  >
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                    <span className="truncate">{locationSummary}</span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    {formatIndianTimeRange(event.start_at, event.end_at)}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                    <Users className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                    {formatIndianNumber(event.open_spots)} / {formatIndianNumber(event.volunteers_needed)} spots open
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">
-                  {formatIndianTimeRange(sh.start_at, sh.end_at)}
-                </div>
-                {sh.description && (
-                  <p className="mt-2 text-xs text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">{sh.description}</p>
-                )}
               </div>
-              {user?.role === "volunteer" && (
-                <div className="mt-3 pt-1">
-                  <button
-                    onClick={() => handleShiftToggle(sh)}
-                    disabled={myApp?.status !== "approved" || (!sh.is_signed_up && sh.open_spots <= 0)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:opacity-45 ${
-                      sh.is_signed_up
-                        ? "border border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
-                        : "bg-teal-700 text-white hover:bg-teal-800"
-                    }`}
-                  >
-                    {sh.is_signed_up ? t("events.leaveShift") : t("events.signUpShift")}
-                  </button>
-                </div>
+
+              {event.lat !== null && event.lng !== null && (
+                <a
+                  href={buildDirectionsUrl(event.lat, event.lng)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Navigation className="h-3.5 w-3.5" /> {t("nearby.getDirections")}
+                </a>
               )}
             </div>
-          ))}
-        </div>
-      </div>
 
-      {event.lat !== null && event.lng !== null && (
-        <NearbyMap
-          origin={{ lat: event.lat, lng: event.lng, label: event.title }}
-          radiusKm={2}
-          events={[event]}
-          heightClass="h-64"
+            <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-slate-700 [overflow-wrap:anywhere] dark:text-slate-300">
+              {event.description}
+            </p>
+
+            {event.required_skills.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {event.required_skills.map((s) => (
+                  <span
+                    key={s}
+                    className="max-w-full truncate rounded-full bg-teal-50 px-3 py-1 text-xs font-medium capitalize text-teal-800 dark:bg-teal-900/40 dark:text-teal-300"
+                  >
+                    {s.replace(/_/g, " ")}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="mt-4 flex min-w-0 items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{error}</span>
+              </div>
+            )}
+            {message && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 [overflow-wrap:anywhere] dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+              >
+                {message}
+              </div>
+            )}
+
+            {user?.role === "volunteer" && (
+              <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
+                {myApp ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-medium text-slate-700 dark:text-slate-200">Application Status:</span>
+                      <StatusBadge value={myApp.status} />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
+                      onClick={() => setConfirmWithdrawOpen(true)}
+                    >
+                      {t("events.withdraw")}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                    <Input
+                      value={note}
+                      maxLength={300}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Optional note about your skills or availability..."
+                      className="min-w-0 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      onClick={handleApply}
+                      loading={applying}
+                      disabled={event.status !== "open"}
+                      className="shrink-0"
+                    >
+                      {t("events.apply")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Shifts Section */}
+        <Card className="min-w-0 overflow-hidden">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+              {t("events.shiftsTitle")}
+            </CardTitle>
+            {user?.role === "volunteer" && myApp?.status !== "approved" && (
+              <CardDescription className="text-amber-700 [overflow-wrap:anywhere] dark:text-amber-300">
+                {t("events.shiftApprovedHint")}
+              </CardDescription>
+            )}
+          </CardHeader>
+          <CardContent>
+            {shifts.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No time shifts have been published for this event yet.
+              </p>
+            ) : (
+              <StaggerList className="grid min-w-0 gap-3 sm:grid-cols-2">
+                {shifts.map((sh) => (
+                  <StaggerItem key={sh.id} className="min-w-0">
+                    <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-start justify-between gap-2">
+                          <div
+                            title={sh.title}
+                            className="min-w-0 flex-1 text-sm font-semibold text-slate-900 line-clamp-2 [overflow-wrap:anywhere] dark:text-slate-100"
+                          >
+                            {sh.title}
+                          </div>
+                          <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-sm dark:bg-slate-800 dark:text-slate-200">
+                            {formatIndianNumber(sh.assigned_count)}/{formatIndianNumber(sh.capacity)} filled
+                          </span>
+                        </div>
+                        <div className="mt-1.5 text-xs text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
+                          {formatIndianTimeRange(sh.start_at, sh.end_at)}
+                        </div>
+                        {sh.description && (
+                          <p className="mt-2 text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
+                            {sh.description}
+                          </p>
+                        )}
+                      </div>
+                      {user?.role === "volunteer" && (
+                        <div className="mt-3 pt-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={sh.is_signed_up ? "outline" : "default"}
+                            loading={shiftingId === sh.id}
+                            disabled={myApp?.status !== "approved" || (!sh.is_signed_up && sh.open_spots <= 0)}
+                            onClick={() => handleShiftToggle(sh)}
+                            className={
+                              sh.is_signed_up
+                                ? "border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
+                                : undefined
+                            }
+                          >
+                            {sh.is_signed_up ? t("events.leaveShift") : t("events.signUpShift")}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </StaggerItem>
+                ))}
+              </StaggerList>
+            )}
+          </CardContent>
+        </Card>
+
+        {event.lat !== null && event.lng !== null && (
+          <Card className="overflow-hidden p-4">
+            <h2 className="mb-3 text-sm font-bold text-slate-900 dark:text-slate-100">Event Location Map</h2>
+            <NearbyMap
+              origin={{ lat: event.lat, lng: event.lng, label: event.title }}
+              radiusKm={2}
+              events={[event]}
+              heightClass="h-64"
+            />
+          </Card>
+        )}
+
+        <EventFeedbackPanel
+          eventId={event.id}
+          canVolunteerRate={user?.role === "volunteer" && (myApp?.status === "approved" || event.status === "completed")}
         />
-      )}
 
-      <EventFeedbackPanel
-        eventId={event.id}
-        canVolunteerRate={user?.role === "volunteer" && (myApp?.status === "approved" || event.status === "completed")}
-      />
+        <EventChatPanel eventId={event.id} />
 
-      <EventChatPanel eventId={event.id} />
-    </div>
+        <ConfirmDialog
+          open={confirmWithdrawOpen}
+          title="Withdraw application?"
+          description={`Are you sure you want to withdraw your application from "${event.title}"? You may lose any assigned shift spots.`}
+          confirmLabel={t("events.withdraw")}
+          destructive
+          loading={withdrawing}
+          onConfirm={handleWithdraw}
+          onCancel={() => setConfirmWithdrawOpen(false)}
+        />
+      </div>
+    </PageTransition>
   );
 }

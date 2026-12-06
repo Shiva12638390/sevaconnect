@@ -1,10 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Compass, LocateFixed, Navigation, Search } from "lucide-react";
+import { Calendar, Compass, LocateFixed, MapPin, Navigation, Search, Users } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { buildDirectionsUrl, NearbyMap } from "../../components/map/NearbyMap";
+import { PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
+import { CauseBadge } from "../../components/shared/CauseBadge";
+import { EmptyState } from "../../components/shared/EmptyState";
+import { PageHeader } from "../../components/shared/PageHeader";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Button } from "../../components/ui/button";
+import { Card, CardContent } from "../../components/ui/card";
+import { Input } from "../../components/ui/input";
 import {
   Select,
   SelectContent,
@@ -12,8 +19,9 @@ import {
   SelectTrigger,
   SelectValue
 } from "../../components/ui/select";
+import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatIndianDate } from "../../lib/formatters";
+import { formatDistanceKm, formatIndianDate, formatIndianNumber } from "../../lib/formatters";
 import {
   buildInitialSearchLocation,
   resolveManualLocation,
@@ -175,226 +183,256 @@ export function NearbyEventsPage() {
   };
 
   return (
-    <div className="min-w-0 space-y-5">
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">{t("nearby.title")}</h1>
-          <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]" title={searchLocation.label}>
-            Showing events within {radiusKm} km of <strong>{searchLocation.label}</strong>
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleUseGps}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800"
-        >
-          <LocateFixed className="h-4 w-4 shrink-0" />
-          {t("nearby.useGps")}
-        </button>
-      </div>
-
-      {/* Filters & Manual Geocoded Search */}
-      <form
-        onSubmit={handleManualSearch}
-        className="grid min-w-0 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-2 lg:grid-cols-6"
-      >
-        <input
-          aria-label="Search city"
-          value={cityInput}
-          onChange={(e) => {
-            setCityInput(e.target.value);
-            setDirtyField("city");
-          }}
-          placeholder="City (e.g. Mumbai)"
-          className="h-10 min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 shadow-sm outline-none transition-[border-color,box-shadow] focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-        />
-        <input
-          aria-label="Search pincode"
-          value={pincodeInput}
-          onChange={(e) => {
-            setPincodeInput(e.target.value);
-            setDirtyField("pincode");
-          }}
-          placeholder="Pincode (e.g. 560077)"
-          className="h-10 min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 shadow-sm outline-none transition-[border-color,box-shadow] focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-        />
-
-        <Select
-          items={radiusItems}
-          value={String(radiusKm)}
-          onValueChange={(val) => {
-            if (val !== null) setRadiusKm(Number(val));
-          }}
-        >
-          <SelectTrigger aria-label={t("nearby.radius")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {radiusItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select
-          items={causeItems}
-          value={cause}
-          onValueChange={(val) => {
-            if (val !== null) setCause(val);
-          }}
-        >
-          <SelectTrigger aria-label={t("nearby.cause")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {causeItems.map((item) => (
-              <SelectItem key={item.value || "all"} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <input
-          aria-label="Filter by skill"
-          value={skill}
-          onChange={(e) => setSkill(e.target.value)}
-          placeholder="Skill (e.g. teaching)"
-          className="h-10 min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 shadow-sm outline-none transition-[border-color,box-shadow] focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-        />
-
-        <div className="flex min-w-0 items-center gap-2">
-          <input
-            aria-label="Filter from date"
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 shadow-sm outline-none transition-[border-color,box-shadow] focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          />
-          <button
-            type="submit"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm hover:bg-slate-700 dark:bg-teal-700 dark:hover:bg-teal-600"
-            title="Search"
-            aria-label="Search nearby events"
-          >
-            <Search className="h-4 w-4" />
-          </button>
-        </div>
-
-        <label className="flex min-w-0 items-center gap-2 text-xs font-medium sm:col-span-2">
-          <input type="checkbox" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />
-          <span className="[overflow-wrap:anywhere]">{t("nearby.openSpotsOnly")}</span>
-        </label>
-      </form>
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 [overflow-wrap:anywhere] dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
-        >
-          {error}
-        </div>
-      )}
-
-      <div className="grid min-w-0 gap-6 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-7">
-          <NearbyMap origin={searchLocation} radiusKm={radiusKm} events={events} />
-        </div>
-
-        <div className="min-w-0 space-y-3 lg:col-span-5">
-          {loading ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-              {t("common.loading")}
+    <PageTransition>
+      <div className="min-w-0 space-y-5">
+        <PageHeader
+          eyebrow="Hyperlocal Discovery"
+          title={t("nearby.title")}
+          subtitle={`Showing events within ${radiusKm} km of ${searchLocation.label}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/events"
+                className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-card px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Directory View
+              </Link>
+              <Button type="button" onClick={handleUseGps} loading={loading} className="shrink-0">
+                <LocateFixed className="h-4 w-4 shrink-0" />
+                {t("nearby.useGps")}
+              </Button>
             </div>
-          ) : events.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-              <Compass className="mx-auto mb-2 h-6 w-6 text-slate-400" />
-              {t("nearby.noEvents")}
-            </div>
-          ) : (
-            events.map((ev) => {
-              const locationLine = `${ev.cause} • ${ev.city}${ev.pincode ? ` (${ev.pincode})` : ""}`;
-              return (
-                <div
-                  key={ev.id}
-                  className="flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          }
+        />
+
+        {/* Filters & Manual Geocoded Search */}
+        <Card>
+          <CardContent className="p-4">
+            <form
+              onSubmit={handleManualSearch}
+              className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-6"
+            >
+              <Input
+                aria-label="Search city"
+                value={cityInput}
+                onChange={(e) => {
+                  setCityInput(e.target.value);
+                  setDirtyField("city");
+                }}
+                placeholder="City (e.g. Mumbai)"
+              />
+              <Input
+                aria-label="Search pincode"
+                value={pincodeInput}
+                onChange={(e) => {
+                  setPincodeInput(e.target.value);
+                  setDirtyField("pincode");
+                }}
+                placeholder="Pincode (e.g. 560077)"
+              />
+
+              <Select
+                items={radiusItems}
+                value={String(radiusKm)}
+                onValueChange={(val) => {
+                  if (val !== null) setRadiusKm(Number(val));
+                }}
+              >
+                <SelectTrigger aria-label={t("nearby.radius")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {radiusItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                items={causeItems}
+                value={cause}
+                onValueChange={(val) => {
+                  if (val !== null) setCause(val);
+                }}
+              >
+                <SelectTrigger aria-label={t("nearby.cause")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {causeItems.map((item) => (
+                    <SelectItem key={item.value || "all"} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Input
+                aria-label="Filter by skill"
+                value={skill}
+                onChange={(e) => setSkill(e.target.value)}
+                placeholder="Skill (e.g. teaching)"
+              />
+
+              <div className="flex min-w-0 items-center gap-2">
+                <Input
+                  aria-label="Filter from date"
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="min-w-0 flex-1"
+                />
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={loading}
+                  title="Search"
+                  aria-label="Search nearby events"
+                  className="h-10 w-10 shrink-0"
                 >
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          to={`/events/${ev.id}`}
-                          title={ev.title}
-                          className="block font-semibold line-clamp-2 [overflow-wrap:anywhere] hover:text-teal-700 dark:hover:text-teal-400"
-                        >
-                          {ev.title}
-                        </Link>
-                        <div
-                          title={locationLine}
-                          className="mt-0.5 truncate text-xs text-slate-500"
-                        >
-                          {locationLine}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        {typeof ev.distance_km === "number" && (
-                          <span className="shrink-0 whitespace-nowrap rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">
-                            {ev.distance_km} km
-                          </span>
-                        )}
-                        <StatusBadge value={ev.status} />
-                      </div>
-                    </div>
+                  <Search className="h-4 w-4" />
+                </Button>
+              </div>
 
-                    <p className="mt-2 line-clamp-2 text-xs text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
-                      {ev.description}
-                    </p>
+              <label className="flex min-w-0 cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 sm:col-span-2 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={openOnly}
+                  onChange={(e) => setOpenOnly(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                />
+                <span className="[overflow-wrap:anywhere]">{t("nearby.openSpotsOnly")}</span>
+              </label>
+            </form>
+          </CardContent>
+        </Card>
 
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      {ev.required_skills.map((s) => (
-                        <span
-                          key={s}
-                          className="max-w-full truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800"
-                        >
-                          {s.replace(/_/g, " ")}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 [overflow-wrap:anywhere] dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+          >
+            {error}
+          </div>
+        )}
 
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
-                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                      <strong>{ev.open_spots}</strong> {t("nearby.spotsLeft")} •{" "}
-                      {formatIndianDate(ev.start_at)}
-                    </span>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      {ev.lat !== null && ev.lng !== null && (
-                        <a
-                          href={buildDirectionsUrl(ev.lat, ev.lng, searchLocation)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                        >
-                          <Navigation className="h-3 w-3" /> {t("nearby.getDirections")}
-                        </a>
-                      )}
-                      <Link
-                        to={`/events/${ev.id}`}
-                        className="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800"
-                      >
-                        Open
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
+        <div className="grid min-w-0 gap-6 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-7">
+            <NearbyMap origin={searchLocation} radiusKm={radiusKm} events={events} />
+          </div>
+
+          <div className="min-w-0 space-y-3 lg:col-span-5">
+            {loading ? (
+              <div className="space-y-3">
+                <Skeleton className="h-44 w-full rounded-2xl" />
+                <Skeleton className="h-44 w-full rounded-2xl" />
+                <Skeleton className="h-44 w-full rounded-2xl" />
+              </div>
+            ) : events.length === 0 ? (
+              <EmptyState
+                icon={<Compass className="h-5 w-5" />}
+                title={t("nearby.noEvents")}
+                description="Try increasing the radius or entering a nearby city or pincode."
+              />
+            ) : (
+              <StaggerList className="min-w-0 space-y-3">
+                {events.map((ev) => {
+                  const locationLine = `${ev.city}${ev.pincode ? ` (${ev.pincode})` : ""}`;
+                  return (
+                    <StaggerItem key={ev.id} className="min-w-0">
+                      <Card className="flex min-w-0 flex-col justify-between overflow-hidden transition-shadow hover:shadow-md">
+                        <CardContent className="p-4">
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <CauseBadge cause={ev.cause} size="sm" />
+                                <StatusBadge value={ev.status} />
+                              </div>
+                              {typeof ev.distance_km === "number" && (
+                                <span className="shrink-0 whitespace-nowrap rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">
+                                  {formatDistanceKm(ev.distance_km)}
+                                </span>
+                              )}
+                            </div>
+
+                            <Link
+                              to={`/events/${ev.id}`}
+                              title={ev.title}
+                              className="mt-2.5 block text-sm font-bold text-slate-900 line-clamp-2 [overflow-wrap:anywhere] hover:text-teal-700 dark:text-slate-100 dark:hover:text-teal-400"
+                            >
+                              {ev.title}
+                            </Link>
+
+                            <div
+                              title={locationLine}
+                              className="mt-1 flex min-w-0 items-center gap-1 text-xs text-slate-500 dark:text-slate-400"
+                            >
+                              <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                              <span className="truncate">{locationLine}</span>
+                            </div>
+
+                            <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
+                              {ev.description}
+                            </p>
+
+                            {ev.required_skills.length > 0 && (
+                              <div className="mt-3 flex flex-wrap gap-1">
+                                {ev.required_skills.map((s) => (
+                                  <span
+                                    key={s}
+                                    className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                  >
+                                    {s.replace(/_/g, " ")}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+                            <div className="min-w-0 flex-1 space-y-0.5 text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
+                              <div className="flex items-center gap-1 font-medium text-slate-800 dark:text-slate-100">
+                                <Users className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                                <span>
+                                  <strong>{formatIndianNumber(ev.open_spots)}</strong> {t("nearby.spotsLeft")}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                <span>{formatIndianDate(ev.start_at)}</span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                              {ev.lat !== null && ev.lng !== null && (
+                                <a
+                                  href={buildDirectionsUrl(ev.lat, ev.lng, searchLocation)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-slate-200 px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <Navigation className="h-3 w-3" /> {t("nearby.getDirections")}
+                                </a>
+                              )}
+                              <Link
+                                to={`/events/${ev.id}`}
+                                className="inline-flex h-8 shrink-0 items-center rounded-xl bg-teal-700 px-3 text-xs font-semibold text-white transition hover:bg-teal-800"
+                              >
+                                Open
+                              </Link>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </StaggerItem>
+                  );
+                })}
+              </StaggerList>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </PageTransition>
   );
 }
