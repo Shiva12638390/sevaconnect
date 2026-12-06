@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Calendar, Clock, Download, MapPin, Printer } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatIndianWeekdayDate } from "../../lib/formatters";
 import { getOfflineShifts, saveOfflineShifts } from "../../lib/offlineDb";
 import { ShiftItem } from "../../types";
 
@@ -40,12 +41,7 @@ export function MyShiftsPage() {
 
   // Group shifts by date string for clean calendar agenda layout
   const grouped = shifts.reduce<Record<string, ShiftItem[]>>((acc, sh) => {
-    const day = new Date(sh.start_at).toLocaleDateString(undefined, {
-      weekday: "short",
-      year: "numeric",
-      month: "short",
-      day: "numeric"
-    });
+    const day = formatIndianWeekdayDate(sh.start_at);
     acc[day] = acc[day] || [];
     acc[day].push(sh);
     return acc;

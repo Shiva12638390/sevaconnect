@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Megaphone, Pin, Radio, Send } from "lucide
 import { apiFetch, ApiError } from "../../api/client";
 import { AnimatedCard, MotionButton } from "../../components/motion/MotionPrimitives";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatIndianDateTime } from "../../lib/formatters";
 import { EventItem } from "../../types";
 
 interface AnnouncementItem {
@@ -288,7 +289,7 @@ export function CommunicationsPage() {
                     {a.body}
                   </p>
                   <div className="mt-3 text-[11px] text-slate-500">
-                    Posted by {a.author_name} · {new Date(a.created_at).toLocaleString()}
+                    Posted by {a.author_name} · {formatIndianDateTime(a.created_at)}
                   </div>
                 </AnimatedCard>
               ))

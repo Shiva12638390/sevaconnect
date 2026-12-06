@@ -7,48 +7,62 @@
 
 @layer base {
   :root {
-    --background: 36 33% 95%;        /* #f7f2ec warm Ankra cream */
-    --foreground: 145 24% 14%;       /* #1b2c22 deep botanical ink */
-    --card: 40 38% 98%;              /* #fcfaf6 soft elevated ivory */
-    --card-foreground: 145 24% 14%;
-    --popover: 40 38% 98%;
-    --popover-foreground: 145 24% 14%;
-    --primary: 152 39% 25%;          /* #275942 SevaConnect forest emerald */
-    --primary-foreground: 38 40% 97%;
-    --secondary: 66 34% 83%;         /* #dfe2bf warm Ankra sage wash */
-    --secondary-foreground: 145 25% 18%;
-    --muted: 38 22% 90%;             /* #ece6dc warm stone */
-    --muted-foreground: 145 11% 36%;
-    --accent: 68 25% 78%;            /* #cfd4b4 botanical mist */
-    --accent-foreground: 145 25% 16%;
-    --destructive: 0 72% 46%;
+    --background: 180 20% 98%;        /* #f8fbfb crisp light canvas */
+    --foreground: 185 38% 12%;        /* #13282a deep teal charcoal */
+    --card: 0 0% 100%;                /* pure card white */
+    --card-foreground: 185 38% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 185 38% 12%;
+    --primary: 175 77% 26%;           /* #0f766e SevaConnect teal-700 */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 168 65% 94%;         /* #e2fbf4 airy teal tint */
+    --secondary-foreground: 176 74% 21%;
+    --muted: 180 14% 93%;
+    --muted-foreground: 185 16% 38%;
+    --accent: 25 95% 53%;             /* #f97316 vibrant orange */
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 98%;
-    --border: 42 20% 82%;            /* #d9d5c8 warm hairline */
-    --input: 42 20% 80%;
-    --ring: 152 39% 30%;
+    --success: 158 64% 34%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 42%;
+    --warning-foreground: 0 0% 100%;
+    --info: 201 86% 38%;
+    --info-foreground: 0 0% 100%;
+    --surface-elevated: 0 0% 100%;
+    --border: 180 18% 87%;
+    --input: 180 18% 84%;
+    --ring: 175 77% 32%;
     --radius: 0.9rem;
   }
 
   .dark {
-    --background: 154 24% 7%;        /* #0d1612 deep botanical slate */
-    --foreground: 38 28% 92%;        /* #efeae1 warm off-white ink */
-    --card: 153 20% 11%;             /* #16221c elevated forest card */
-    --card-foreground: 38 28% 92%;
-    --popover: 153 20% 11%;
-    --popover-foreground: 38 28% 92%;
-    --primary: 152 46% 52%;          /* #4bbd86 luminous emerald-sage */
-    --primary-foreground: 154 32% 8%;
-    --secondary: 150 18% 17%;        /* #24332b dark sage surface */
-    --secondary-foreground: 38 28% 92%;
-    --muted: 152 16% 16%;
-    --muted-foreground: 140 12% 68%;
-    --accent: 148 22% 20%;
-    --accent-foreground: 38 28% 94%;
+    --background: 192 38% 6%;         /* #091215 deep night slate */
+    --foreground: 170 22% 94%;        /* #ecf5f3 crisp ice white */
+    --card: 190 32% 10%;              /* #111e22 elevated slate-teal */
+    --card-foreground: 170 22% 94%;
+    --popover: 190 32% 10%;
+    --popover-foreground: 170 22% 94%;
+    --primary: 172 66% 48%;           /* #2ad0ba luminous teal-400 */
+    --primary-foreground: 192 48% 7%;
+    --secondary: 184 36% 15%;
+    --secondary-foreground: 170 30% 90%;
+    --muted: 190 25% 15%;
+    --muted-foreground: 180 14% 68%;
+    --accent: 27 96% 61%;             /* #fb923c warm luminous orange */
+    --accent-foreground: 192 48% 7%;
     --destructive: 0 68% 54%;
     --destructive-foreground: 0 0% 98%;
-    --border: 150 16% 20%;           /* #2a3b32 muted pine border */
-    --input: 150 16% 22%;
-    --ring: 152 46% 52%;
+    --success: 158 64% 45%;
+    --success-foreground: 192 48% 7%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 192 48% 7%;
+    --info: 199 89% 56%;
+    --info-foreground: 192 48% 7%;
+    --surface-elevated: 190 30% 13%;
+    --border: 188 26% 18%;
+    --input: 188 26% 20%;
+    --ring: 172 66% 50%;
   }
 
   * {
@@ -57,31 +71,46 @@
 
   html {
     scroll-behavior: auto;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   :focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
+
+  /* Tactile hover & press micro-interaction across native buttons and CTA pills */
+  button:not(:disabled),
+  a[role="button"],
+  .btn-tactile {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 150ms ease,
+      border-color 150ms ease,
+      box-shadow 180ms ease;
+  }
+
+  button:not(:disabled):active,
+  a[role="button"]:active,
+  .btn-tactile:active {
+    transform: scale(0.97);
+  }
 }
 
-@layer utilities {
-  /* Ankra-inspired organic SVG/CSS masks for photography and editorial containers */
-  .organic-mask-leaf {
-    border-radius: 56% 44% 62% 38% / 44% 58% 42% 56%;
+@layer components {
+  .surface-card {
+    @apply min-w-0 rounded-2xl border border-border bg-card text-card-foreground shadow-sm;
   }
 
-  .organic-mask-pebble {
-    border-radius: 64% 36% 47% 53% / 40% 52% 48% 60%;
-  }
-
-  .organic-mask-arch {
-    border-radius: 50% 50% 1.25rem 1.25rem / 38% 38% 1.25rem 1.25rem;
+  .surface-elevated {
+    @apply min-w-0 rounded-2xl border border-border bg-[hsl(var(--surface-elevated))] text-card-foreground shadow-md;
   }
 }
 

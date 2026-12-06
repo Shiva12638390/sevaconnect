@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -11,10 +11,8 @@ import {
   Compass,
   FileCheck2,
   HeartHandshake,
-  Leaf,
   Mail,
   MapPin,
-  MessageSquareText,
   Phone,
   QrCode,
   ShieldCheck,
@@ -24,125 +22,97 @@ import {
 import { apiFetch } from "../../api/client";
 import SplitText from "../../components/SplitText";
 import SpotlightCard from "../../components/SpotlightCard";
+import TiltedCard from "../../components/TiltedCard";
 import { Badge } from "../../components/ui/badge";
-import { BentoGrid, BentoGridItem } from "../../components/ui/bento-grid";
 import { Button } from "../../components/ui/button";
 import { Marquee } from "../../components/ui/marquee";
+import { ShimmerButton } from "../../components/ui/shimmer-button";
+import { FloatingPillMenu } from "../../components/landing/FloatingPillMenu";
+import { KeepScrollingNextPage } from "../../components/landing/KeepScrollingNextPage";
 import { LandingPreloader } from "../../components/landing/LandingPreloader";
-import { OrganicArtwork } from "../../components/landing/OrganicArtwork";
 import { SmoothScrollProvider } from "../../components/landing/SmoothScrollProvider";
-import { usePrefersReducedMotion } from "../../components/landing/usePrefersReducedMotion";
+import { useLowPowerDevice, usePrefersReducedMotion } from "../../components/landing/usePrefersReducedMotion";
 import { useTheme } from "../../contexts/ThemeContext";
+import { formatIndianDate } from "../../lib/formatters";
 import { EventItem } from "../../types";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
-const VantaHeroBg = lazy(() => import("../../components/landing/VantaHeroBg"));
-
-const TESTIMONIALS = [
-  {
-    quote:
-      "Having my signed QR card cached offline meant check-in took three seconds at an outer-ward flood camp where mobile bars dropped to zero.",
-    name: "Priya Sharma",
-    role: "Education & Relief Volunteer · New Delhi"
-  },
-  {
-    quote:
-      "Scheduling shifts used to mean spreadsheet conflicts every Friday. Now volunteers see open capacities and lock shifts without double-booking.",
-    name: "Arjun Nair",
-    role: "District Field Coordinator · Kochi"
-  },
-  {
-    quote:
-      "End-of-quarter reporting went from two days of manual reconciliations to one clean export of verified service hours and attendance sheets.",
-    name: "Meera Deshmukh",
-    role: "Programs Lead · Pune"
-  },
-  {
-    quote:
-      "The 10 km radius alerts notified our nursing circle immediately during a weekend blood donation drive. Six verified alumni joined within an hour.",
-    name: "Dr. Kabir Verma",
-    role: "Community Medical Volunteer · Jaipur"
-  },
-  {
-    quote:
-      "My university required stamped proof of 40 civic fieldwork hours. Downloading my verified SevaConnect service certificate took thirty seconds.",
-    name: "Ananya Roy",
-    role: "Campus Chapter Fellow · Kolkata"
-  },
-  {
-    quote:
-      "Team chat scoped per event keeps urgent supply updates focused without mixing messages from five unrelated weekend campaigns.",
-    name: "Rohan Kulkarni",
-    role: "Logistics Volunteer Lead · Bengaluru"
-  }
-];
+const VantaDotsBg = lazy(() => import("../../components/landing/VantaDotsBg"));
 
 const PARTNER_NGOS = [
-  { name: "GreenRoots Trust", sector: "Urban Forestry" },
-  { name: "Annapurna Seva", sector: "Community Kitchens" },
-  { name: "VidyaDeep Collective", sector: "Rural Literacy" },
-  { name: "Prana Relief Net", sector: "Medical Outreach" },
-  { name: "NadiClean Initiative", sector: "Watershed Care" },
-  { name: "Aasha Care Circle", sector: "Senior Support" }
+  { name: "GreenRoots Trust", nameHi: "ग्रीनरूट्स ट्रस्ट", sector: "Urban Forestry" },
+  { name: "Annapurna Seva", nameHi: "अन्नपूर्णा सेवा", sector: "Food Relief" },
+  { name: "VidyaDeep Collective", nameHi: "विद्यादीप समूह", sector: "Education" },
+  { name: "Prana Medical Net", nameHi: "प्राण स्वास्थ्य नेटवर्क", sector: "Healthcare" },
+  { name: "NadiClean Initiative", nameHi: "नदीस्वच्छ पहल", sector: "Watershed" },
+  { name: "Aasha Care Circle", nameHi: "आशा केयर सर्कल", sector: "Elder Care" }
 ];
 
-const BENEFITS = [
+const SHOWCASE_FALLBACKS = [
   {
-    icon: MapPin,
-    title: "Radius Map & Alerts",
-    detail: "Discover open civic drives 5–50 km away via GPS or pincode with instant route links."
+    id: "preview-1",
+    title: "Mobile First-Aid & Nutrition Outreach",
+    titleHi: "मोबाइल प्राथमिक चिकित्सा व पोषण अभियान",
+    cause: "Healthcare",
+    city: "New Delhi",
+    open_spots: 14,
+    approved_count: 16,
+    volunteers_needed: 30,
+    start_at: "2026-12-12T08:30:00Z",
+    description:
+      "Coordinate ward-level nutrition kits and primary wellness screening with offline QR attendance check-in."
   },
   {
-    icon: QrCode,
-    title: "Offline Signed QR ID",
-    detail: "Carry an encrypted volunteer badge cached in IndexedDB for low-connectivity field sites."
+    id: "preview-2",
+    title: "Evening Community Classroom Drive",
+    titleHi: "संध्या सामुदायिक शिक्षा अभियान",
+    cause: "Education",
+    city: "Pune",
+    open_spots: 9,
+    approved_count: 11,
+    volunteers_needed: 20,
+    start_at: "2026-12-14T16:00:00Z",
+    description:
+      "Pair bilingual math and reading mentors with neighborhood learning centers using conflict-free shifts."
   },
   {
-    icon: CalendarCheck,
-    title: "Conflict-Free Shifts",
-    detail: "Book time slots with automatic overlap guards and live open-capacity tracking."
+    id: "preview-3",
+    title: "Urban Tree Belt & Catchment Drive",
+    titleHi: "शहरी वृक्षारोपण व जल संरक्षण पहल",
+    cause: "Environment",
+    city: "Bengaluru",
+    open_spots: 18,
+    approved_count: 22,
+    volunteers_needed: 40,
+    start_at: "2026-12-18T06:30:00Z",
+    description:
+      "Organize sapling logistics, geofenced field check-ins, and verified certificate exports for student volunteers."
   },
   {
-    icon: ShieldCheck,
-    title: "Geofenced Check-In",
-    detail: "Verify attendance on-site within active shift windows and coordinator-approved zones."
-  },
-  {
-    icon: FileCheck2,
-    title: "Verified PDF Records",
-    detail: "Download official service certificates, attendance rosters, and donor impact summaries."
-  },
-  {
-    icon: MessageSquareText,
-    title: "Scoped Team Chat",
-    detail: "Coordinate logistics per event with verified team members and priority call-outs."
-  }
-];
-
-const STEPS = [
-  {
-    num: "01",
-    title: "Register & Verify Profile",
-    detail: "Share your skills, alert radius, availability slots, and private ID document for Admin approval."
-  },
-  {
-    num: "02",
-    title: "Match & Book Shifts",
-    detail: "Filter nearby opportunities by cause or distance, apply in one tap, and reserve conflict-free shifts."
-  },
-  {
-    num: "03",
-    title: "Scan QR & Track Impact",
-    detail: "Check in on location even offline, build verified hours, unlock milestones, and export certificates."
+    id: "preview-4",
+    title: "Winter Warmth & Disaster Readiness Kit",
+    titleHi: "शीतकालीन सहायता व आपदा तैयारी अभियान",
+    cause: "Relief",
+    city: "Jaipur",
+    open_spots: 12,
+    approved_count: 18,
+    volunteers_needed: 30,
+    start_at: "2026-12-20T09:00:00Z",
+    description:
+      "Rapid 10 km emergency volunteer dispatch and route guidance for community cold-weather distribution hubs."
   }
 ];
 
 export function LandingPage() {
   const { theme } = useTheme();
+  const navigate = useNavigate();
   const reducedMotion = usePrefersReducedMotion();
+  const lowPower = useLowPowerDevice();
+
   const pageRef = useRef<HTMLDivElement | null>(null);
   const testimonialRef = useRef<HTMLDivElement | null>(null);
+  const showcasePreviewRef = useRef<HTMLDivElement | null>(null);
 
   const [events, setEvents] = useState<EventItem[]>([]);
   const [activeShowcaseIdx, setActiveShowcaseIdx] = useState(0);
@@ -164,7 +134,7 @@ export function LandingPage() {
 
   const targetInitiatives = Math.max(8, events.length);
 
-  // Page scroll reveals + metric count-ups (GSAP only, skipped when reduced motion is enabled)
+  // GSAP ScrollTrigger & Hero/Card/Counter Animations
   useGSAP(
     () => {
       if (reducedMotion || !pageRef.current) {
@@ -178,7 +148,7 @@ export function LandingPage() {
       }
 
       gsap.from(".hero-stagger", {
-        y: 22,
+        y: 24,
         opacity: 0,
         duration: 0.7,
         stagger: 0.08,
@@ -192,10 +162,10 @@ export function LandingPage() {
         i: targetInitiatives,
         h: 310,
         c: 8,
-        duration: 1.1,
+        duration: 1.15,
         ease: "power2.out",
         scrollTrigger: {
-          trigger: ".hero-stats-band",
+          trigger: ".impact-counters-band",
           start: "top 90%",
           once: true
         },
@@ -209,40 +179,165 @@ export function LandingPage() {
         }
       });
 
+      gsap.from(".slide-tilt-card", {
+        x: (idx) => (idx % 2 === 0 ? -42 : 42),
+        y: 26,
+        opacity: 0,
+        duration: 0.72,
+        stagger: 0.1,
+        ease: "power3.out",
+        clearProps: "transform,opacity",
+        scrollTrigger: {
+          trigger: "#features",
+          start: "top 80%",
+          once: true
+        }
+      });
+
       gsap.utils.toArray<HTMLElement>(".gs-reveal").forEach((el) => {
         gsap.from(el, {
           y: 28,
           opacity: 0,
-          duration: 0.72,
+          duration: 0.7,
           ease: "power2.out",
           clearProps: "transform,opacity",
           scrollTrigger: {
             trigger: el,
-            start: "top 85%",
+            start: "top 86%",
             once: true
           }
         });
       });
+
+      gsap.to(".humanise-scrub-track-a", {
+        xPercent: -18,
+        ease: "none",
+        scrollTrigger: {
+          trigger: ".humanise-scrub-band",
+          start: "top bottom",
+          end: "bottom top",
+          scrub: 0.8
+        }
+      });
+
+      gsap.fromTo(
+        ".humanise-scrub-track-b",
+        { xPercent: -18 },
+        {
+          xPercent: 4,
+          ease: "none",
+          scrollTrigger: {
+            trigger: ".humanise-scrub-band",
+            start: "top bottom",
+            end: "bottom top",
+            scrub: 0.8
+          }
+        }
+      );
     },
     { scope: pageRef, dependencies: [reducedMotion, targetInitiatives] }
   );
 
-  // Smooth GSAP reveal when switching testimonial slides
+  // Animate Dark Showcase Preview Panel on selection change
+  useGSAP(
+    () => {
+      if (reducedMotion || !showcasePreviewRef.current) return;
+      gsap.fromTo(
+        showcasePreviewRef.current,
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.32, ease: "power2.out", clearProps: "transform,opacity" }
+      );
+    },
+    { dependencies: [activeShowcaseIdx, reducedMotion] }
+  );
+
+  // Animate Testimonials Carousel crossfade
   useGSAP(
     () => {
       if (reducedMotion || !testimonialRef.current) return;
       gsap.fromTo(
         testimonialRef.current,
         { opacity: 0, y: 12 },
-        { opacity: 1, y: 0, duration: 0.42, ease: "power2.out", clearProps: "transform,opacity" }
+        { opacity: 1, y: 0, duration: 0.36, ease: "power2.out", clearProps: "transform,opacity" }
       );
     },
     { dependencies: [testimonialIdx, reducedMotion] }
   );
 
-  const featuredEvents = events.slice(0, 4);
-  const safeShowcaseIdx = Math.min(activeShowcaseIdx, Math.max(0, featuredEvents.length - 1));
-  const activeEvent = featuredEvents[safeShowcaseIdx];
+  const pillars = [
+    {
+      icon: MapPin,
+      badge: "Live GPS Radius",
+      title: "Nearby Events Map & Alerts",
+      desc: "Discover community drives within 5–50 km via GPS or pincode with instant navigation & push alerts.",
+      accent: "teal" as const
+    },
+    {
+      icon: QrCode,
+      badge: "Zero Signal Ready",
+      title: "Offline-Ready Signed QR ID",
+      desc: "PIN-protected QR login, IndexedDB-cached volunteer ID passes, and geofenced on-site check-in.",
+      accent: "orange" as const
+    },
+    {
+      icon: CalendarCheck,
+      badge: "Conflict Guard",
+      title: "Conflict-Free Shift Scheduling",
+      desc: "Automatic overlap validation and skill + proximity volunteer matching for NGO coordinators.",
+      accent: "teal" as const
+    },
+    {
+      icon: FileCheck2,
+      badge: "Instant Audits",
+      title: "Branded PDFs & Certificates",
+      desc: "Export signed volunteer service records, official certificates, and donor impact PDFs.",
+      accent: "orange" as const
+    }
+  ];
+
+  const testimonials = [
+    {
+      quote:
+        "Having my signed QR card cached offline meant check-in took three seconds at an outer-ward flood camp where signal dropped to zero.",
+      name: "Priya Sharma",
+      role: "Education & Relief Volunteer · New Delhi"
+    },
+    {
+      quote:
+        "Scheduling shifts used to mean spreadsheet conflicts every Friday. Now volunteers lock shifts transparently without double-booking.",
+      name: "Arjun Nair",
+      role: "District Field Coordinator · Kochi"
+    },
+    {
+      quote:
+        "End-of-quarter impact reporting went from two days of spreadsheet cleanup to one verified PDF and CSV export.",
+      name: "Meera Deshmukh",
+      role: "Programs Lead · Pune"
+    },
+    {
+      quote:
+        "The 10 km radius alert rallied six certified nursing alumni within an hour for an urgent weekend blood drive.",
+      name: "Dr. Kabir Verma",
+      role: "Medical Volunteer · Jaipur"
+    },
+    {
+      quote:
+        "My university needed stamped proof of 40 civic fieldwork hours. Downloading my verified SevaConnect PDF took thirty seconds.",
+      name: "Ananya Roy",
+      role: "Campus Chapter Fellow · Kolkata"
+    },
+    {
+      quote:
+        "Scoped team chat keeps urgent supply dispatches focused per drive without mixing unrelated weekend threads.",
+      name: "Rohan Kulkarni",
+      role: "Logistics Lead · Bengaluru"
+    }
+  ];
+
+  const showcaseItems = events.length > 0 ? events.slice(0, 4) : SHOWCASE_FALLBACKS;
+  const safeShowcaseIdx = Math.min(activeShowcaseIdx, showcaseItems.length - 1);
+  const activeShowcase = showcaseItems[safeShowcaseIdx];
+  const showcaseIsFallback = events.length === 0;
 
   const nearbyPerPage = 3;
   const nearbyTotalPages = Math.max(1, Math.ceil(events.length / nearbyPerPage));
@@ -252,50 +347,48 @@ export function LandingPage() {
     safeNearbyPage * nearbyPerPage + nearbyPerPage
   );
 
-  const activeTestimonial = TESTIMONIALS[testimonialIdx];
-
-  const cycleTestimonial = (delta: number) => {
-    setTestimonialIdx((prev) => (prev + delta + TESTIMONIALS.length) % TESTIMONIALS.length);
-  };
+  const activeTestimonial = testimonials[testimonialIdx];
 
   return (
     <SmoothScrollProvider>
       <div ref={pageRef} className="relative overflow-x-clip bg-background text-foreground">
         <LandingPreloader />
+        <FloatingPillMenu />
 
-        {/* 1. HUMANISE HERO + LAZY VANTA BACKGROUND */}
-        <section className="relative flex min-h-[88vh] flex-col justify-between overflow-hidden border-b border-border bg-gradient-to-b from-cream-50 via-cream-100 to-secondary/35 px-4 pb-12 pt-10 dark:from-ngo-950 dark:via-background dark:to-ngo-900/35 sm:px-8 sm:pt-14">
-          {!reducedMotion && (
-            <Suspense fallback={null}>
-              <VantaHeroBg />
-            </Suspense>
-          )}
-
-          {/* Soft readability wash */}
+        {/* 1. HERO: BOLD HEADLINE REVEAL + TEAL & ORANGE ATMOSPHERE + IMPACT COUNTERS */}
+        <section
+          id="hero"
+          className="relative flex min-h-[88vh] flex-col justify-between overflow-hidden border-b border-border bg-gradient-to-br from-teal-50/80 via-background to-ember-50/60 px-4 pb-12 pt-10 dark:from-[#07161a] dark:via-background dark:to-[#1a110a] sm:px-8 sm:pt-14"
+        >
+          {/* Ambient Teal & Orange radial orbs */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/55 via-background/30 to-background/90"
+            className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-teal-400/20 blur-3xl dark:bg-teal-500/15"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 left-12 h-80 w-80 rounded-full bg-ember-400/20 blur-3xl dark:bg-ember-500/15"
           />
 
-          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between gap-12">
-            {/* Editorial top metadata bar */}
-            <div className="hero-stagger flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between gap-10">
+            <div className="hero-stagger flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-4 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               <div className="flex items-center gap-2">
-                <Leaf className="h-3.5 w-3.5 text-primary" />
-                <span>Verified Civic Relief Network</span>
+                <Sparkles className="h-3.5 w-3.5 text-ember-500" />
+                <span>SevaConnect · Verified NGO Portal</span>
               </div>
               <div className="flex items-center gap-2">
-                <Badge variant="secondary" size="sm">
-                  Offline-Ready QR
+                <Badge variant="secondary" size="sm" className="bg-teal-100 text-teal-900 dark:bg-teal-950/70 dark:text-teal-200">
+                  Pan-India Network
                 </Badge>
-                <span className="hidden sm:inline font-mono">8 Cities · Field Tested</span>
+                <span className="hidden sm:inline font-mono text-ember-600 dark:text-ember-400">
+                  8 Cities · Field Tested
+                </span>
               </div>
             </div>
 
-            {/* Bold Humanise Wordmark & Primary CTAs */}
-            <div className="my-auto max-w-5xl py-4">
+            <div className="my-auto max-w-5xl py-2">
               {reducedMotion ? (
-                <h1 className="font-serif text-[clamp(3.2rem,10.5vw,8.5rem)] font-semibold leading-[0.94] tracking-tight text-foreground">
+                <h1 className="text-[clamp(3.1rem,10vw,8.25rem)] font-extrabold leading-[0.95] tracking-tight text-foreground">
                   SevaConnect
                 </h1>
               ) : (
@@ -305,244 +398,236 @@ export function LandingPage() {
                   splitType="chars"
                   effect="rise"
                   trigger="load"
-                  delay={32}
-                  duration={0.9}
+                  delay={30}
+                  duration={0.88}
                   textAlign="left"
-                  className="font-serif text-[clamp(3.2rem,10.5vw,8.5rem)] font-semibold leading-[0.94] tracking-tight text-foreground"
+                  accentColor="#f97316"
+                  className="text-[clamp(3.1rem,10vw,8.25rem)] font-extrabold leading-[0.95] tracking-tight text-foreground"
                 />
               )}
 
-              <p className="hero-stagger mt-6 max-w-2xl text-lg font-normal leading-relaxed text-foreground/85 sm:text-2xl">
-                Serve neighborhoods transparently — uniting nearby volunteer discovery, conflict-free shifts, and signed offline QR check-ins.
+              <p className="hero-stagger mt-6 max-w-2xl text-lg font-medium leading-relaxed text-foreground/85 sm:text-2xl">
+                Serve local communities with clarity — uniting nearby event discovery, conflict-free shifts, and offline QR verification.
               </p>
 
-              <div className="hero-stagger mt-8 flex flex-wrap items-center gap-3.5">
-                <Link
-                  to="/register"
-                  className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-7 text-sm font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              <div className="hero-stagger mt-8 flex flex-wrap items-center gap-4">
+                <ShimmerButton
+                  type="button"
+                  onClick={() => navigate("/register")}
+                  shimmerColor="#fb923c"
+                  background="#0f766e"
+                  className="h-12 px-7 text-sm font-bold shadow-lg shadow-teal-700/20"
                 >
-                  Apply to Volunteer
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                  <span>Apply to Volunteer</span>
+                  <ArrowRight className="ml-2 h-4 w-4 text-ember-200" />
+                </ShimmerButton>
+
                 <Link
                   to="/nearby"
-                  className="inline-flex h-12 items-center gap-2 rounded-full border border-border bg-card/85 px-6 text-sm font-semibold text-foreground backdrop-blur transition-colors hover:bg-muted"
+                  className="btn-tactile inline-flex h-12 items-center gap-2 rounded-full border border-teal-600/30 bg-card/90 px-6 text-sm font-bold text-teal-800 backdrop-blur hover:border-ember-500/60 hover:bg-card dark:text-teal-200"
                 >
-                  <MapPin className="h-4 w-4 text-primary" />
-                  Explore Nearby Events
+                  <MapPin className="h-4 w-4 text-ember-500" />
+                  <span>Explore Nearby Events</span>
                 </Link>
+
                 <Link
                   to="/login"
-                  className="inline-flex h-12 items-center px-3 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+                  className="btn-tactile inline-flex h-12 items-center px-3 text-sm font-semibold text-foreground/80 underline-offset-4 hover:text-ember-600 hover:underline dark:hover:text-ember-400"
                 >
                   Member Sign In
                 </Link>
               </div>
             </div>
 
-            {/* Scroll Cue + Live Metric Strip */}
-            <div className="hero-stats-band hero-stagger flex flex-col gap-8 border-t border-border/70 pt-6 lg:flex-row lg:items-end lg:justify-between">
+            {/* Impact Counters Bar */}
+            <div className="impact-counters-band hero-stagger flex flex-col gap-8 border-t border-border/80 pt-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="grid flex-1 grid-cols-2 gap-6 sm:grid-cols-4">
                 <div>
-                  <div className="font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
+                  <div className="font-mono text-2xl font-extrabold tabular-nums text-teal-700 dark:text-teal-300 sm:text-3xl">
                     {statCounts.volunteers}+
                   </div>
-                  <div className="mt-1 text-xs font-medium text-muted-foreground">Seeded Volunteers</div>
+                  <div className="mt-1 h-0.5 w-10 rounded-full bg-ember-500" />
+                  <div className="mt-1.5 text-xs font-medium text-muted-foreground">
+                    Seeded Volunteers
+                  </div>
                 </div>
                 <div>
-                  <div className="font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
+                  <div className="font-mono text-2xl font-extrabold tabular-nums text-foreground sm:text-3xl">
                     {statCounts.initiatives}
                   </div>
-                  <div className="mt-1 text-xs font-medium text-muted-foreground">Open Initiatives</div>
+                  <div className="mt-1 h-0.5 w-10 rounded-full bg-teal-500" />
+                  <div className="mt-1.5 text-xs font-medium text-muted-foreground">
+                    Open Initiatives
+                  </div>
                 </div>
                 <div>
-                  <div className="font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
+                  <div className="font-mono text-2xl font-extrabold tabular-nums text-ember-600 dark:text-ember-400 sm:text-3xl">
                     {statCounts.hours}+
                   </div>
-                  <div className="mt-1 text-xs font-medium text-muted-foreground">Verified Hours</div>
+                  <div className="mt-1 h-0.5 w-10 rounded-full bg-ember-500" />
+                  <div className="mt-1.5 text-xs font-medium text-muted-foreground">
+                    Verified Hours
+                  </div>
                 </div>
                 <div>
-                  <div className="font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
+                  <div className="font-mono text-2xl font-extrabold tabular-nums text-foreground sm:text-3xl">
                     {statCounts.cities}
                   </div>
-                  <div className="mt-1 text-xs font-medium text-muted-foreground">Active Cities</div>
+                  <div className="mt-1 h-0.5 w-10 rounded-full bg-teal-500" />
+                  <div className="mt-1.5 text-xs font-medium text-muted-foreground">
+                    Active Cities
+                  </div>
                 </div>
               </div>
 
               <a
-                href="#mission"
-                className="inline-flex items-center gap-2 self-start text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground transition-colors hover:text-primary lg:self-end"
+                href="#features"
+                className="inline-flex items-center gap-2 self-start text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground transition-colors hover:text-teal-700 dark:hover:text-teal-300 lg:self-end"
               >
                 <span>Scroll to explore</span>
-                <ArrowDown className={`h-3.5 w-3.5 ${reducedMotion ? "" : "animate-bounce"}`} />
+                <ArrowDown className={`h-3.5 w-3.5 text-ember-500 ${reducedMotion ? "" : "animate-bounce"}`} />
               </a>
             </div>
           </div>
         </section>
 
-        {/* 2. ANKRA ALTERNATING STORY SECTIONS (MISSION / HOW IT WORKS / IMPACT) */}
-        <section id="mission" className="mx-auto max-w-7xl space-y-24 px-4 py-20 sm:px-6 sm:py-28">
-          {/* Story 01 */}
-          <div className="gs-reveal grid items-center gap-12 lg:grid-cols-12">
-            <div className="space-y-6 lg:col-span-6">
-              <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                01 · Our Mission
-              </div>
-              <h2 className="font-serif text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
-                Stewardship rooted in quiet, reliable field tools.
-              </h2>
-              <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-                Grassroots relief shouldn’t stall behind fragmented chats or flaky cell towers. SevaConnect connects local chapters and neighborhood helpers through an offline-tolerant, warm digital desk.
-              </p>
-              <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                <div className="border-b border-border pb-3">
-                  <div className="text-sm font-semibold text-foreground">Verified Onboarding</div>
-                  <div className="mt-1 text-xs text-muted-foreground">Private ID review & role-based access control.</div>
-                </div>
-                <div className="border-b border-border pb-3">
-                  <div className="text-sm font-semibold text-foreground">Zero Network Lockout</div>
-                  <div className="mt-1 text-xs text-muted-foreground">IndexedDB QR caching for remote outreach tents.</div>
-                </div>
-              </div>
-            </div>
-            <div className="lg:col-span-6">
-              <OrganicArtwork variant="mission" />
-            </div>
+        {/* HUMANISE SCROLL-SCRUBBED KINETIC TYPOGRAPHY RIBBON */}
+        <section
+          aria-hidden="true"
+          className="humanise-scrub-band overflow-hidden border-b border-border bg-card/65 py-6 select-none"
+        >
+          <div className="humanise-scrub-track-a flex w-max gap-8 whitespace-nowrap font-mono text-xs font-bold uppercase tracking-[0.28em] text-teal-700/80 dark:text-teal-300/80">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <span key={idx}>
+                VERIFIED VOLUNTEERS • NEARBY MAP • OFFLINE SIGNED QR • TRANSPARENT HOURS •
+              </span>
+            ))}
           </div>
-
-          {/* Story 02: How It Works */}
-          <div id="how-it-works" className="gs-reveal grid items-center gap-12 lg:grid-cols-12">
-            <div className="order-2 lg:order-1 lg:col-span-6">
-              <OrganicArtwork variant="workflow" />
-            </div>
-            <div className="order-1 space-y-7 lg:order-2 lg:col-span-6">
-              <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                02 · How It Works
-              </div>
-              <h2 className="font-serif text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
-                Three calm steps from signup to certified hours.
-              </h2>
-              <div className="divide-y divide-border border-y border-border">
-                {STEPS.map((st) => (
-                  <div key={st.num} className="flex items-start gap-5 py-5">
-                    <span className="font-mono text-sm font-semibold text-primary pt-0.5">
-                      {st.num}
-                    </span>
-                    <div>
-                      <h3 className="text-base font-bold text-foreground">{st.title}</h3>
-                      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{st.detail}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Story 03: Impact + Aceternity Bento Highlights */}
-          <div className="gs-reveal space-y-12">
-            <div className="grid items-center gap-12 lg:grid-cols-12">
-              <div className="space-y-5 lg:col-span-6">
-                <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                  03 · Measurable Impact
-                </div>
-                <h2 className="font-serif text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
-                  Built for coordinator calm and transparent audits.
-                </h2>
-                <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-                  Coordinators see scoped event rosters and auto-suggested volunteers by proximity and skills, while donors and institutions receive signed impact exports.
-                </p>
-                <div className="pt-2">
-                  <Link
-                    to="/events"
-                    className="inline-flex items-center gap-2 text-sm font-semibold text-primary underline-offset-4 hover:underline"
-                  >
-                    Browse all active initiatives <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              </div>
-              <div className="lg:col-span-6">
-                <OrganicArtwork variant="impact" />
-              </div>
-            </div>
-
-            <BentoGrid className="md:auto-rows-[13.5rem]">
-              <BentoGridItem
-                className="md:col-span-2 bg-secondary/40 dark:bg-card"
-                icon={<Compass className="h-5 w-5 text-primary" strokeWidth={1.5} />}
-                title="Skill & Proximity Auto-Matching"
-                description="Matches verified first-aid, teaching, driving, and relief volunteers dynamically within their preferred travel radius."
-              />
-              <BentoGridItem
-                icon={<Sparkles className="h-5 w-5 text-primary" strokeWidth={1.5} />}
-                title="Milestones & Badges"
-                description="Automatic recognition tiers celebrate sustained community service hours across cities."
-              />
-            </BentoGrid>
+          <div className="humanise-scrub-track-b mt-2.5 flex w-max gap-8 whitespace-nowrap text-2xl font-extrabold uppercase tracking-tight text-foreground/15 dark:text-white/15 sm:text-3xl">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <span key={idx}>
+                LOCAL ACTION <span className="text-ember-500/60">/</span> FIELD CLARITY{" "}
+                <span className="text-teal-500/60">/</span> SHARED IMPACT{" "}
+                <span className="text-ember-500/60">/</span>
+              </span>
+            ))}
           </div>
         </section>
 
-        {/* 3. ANKRA BOTTOM-HAIRLINE LINE-ICON BENEFITS GRID */}
-        <section className="border-y border-border bg-card/55 py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <div className="gs-reveal flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-              <div className="max-w-2xl">
-                <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                  Field Capabilities
-                </div>
-                <h2 className="mt-2 font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Thoughtful infrastructure for every shift.
-                </h2>
+        {/* 2. CARDS THAT SLIDE AND TILT (REACT BITS TILTED CARD + GSAP SCROLL SLIDE) */}
+        <section id="features" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28">
+          <div className="gs-reveal flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="max-w-2xl">
+              <div className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-ember-600 dark:text-ember-400">
+                01 · Core Capabilities
               </div>
-              <p className="max-w-sm text-sm text-muted-foreground">
-                Designed mobile-first so volunteers and site coordinators work from one shared source of truth.
-              </p>
+              <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-5xl">
+                Built for real-world field coordination.
+              </h2>
             </div>
+            <p className="max-w-sm text-sm text-muted-foreground">
+              Tilt any pillar to inspect field-tested offline QR, shift matching, and verified export guarantees.
+            </p>
+          </div>
 
-            <div className="gs-reveal mt-12 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-              {BENEFITS.map((b) => {
-                const Icon = b.icon;
-                return (
-                  <div
-                    key={b.title}
-                    className="flex flex-col justify-between border-b border-sage-200/90 py-7 dark:border-border"
+          <div className="mt-12 grid gap-6 sm:grid-cols-2">
+            {pillars.map((p) => {
+              const Icon = p.icon;
+              const isOrange = p.accent === "orange";
+              return (
+                <div key={p.title} className="slide-tilt-card">
+                  <TiltedCard
+                    containerWidth="100%"
+                    containerHeight="265px"
+                    imageWidth="100%"
+                    imageHeight="265px"
+                    rotateAmplitude={lowPower ? 0 : 10}
+                    scaleOnHover={lowPower ? 1 : 1.03}
+                    smoothness={0.35}
+                    intro={false}
+                    glare={lowPower ? 0 : 0.25}
+                    glareColor={isOrange ? "#fb923c" : "#2dd4bf"}
+                    shadow={lowPower ? 0 : 0.28}
+                    showTooltip={false}
+                    radius="1.5rem"
+                    className="w-full"
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background text-primary">
-                        <Icon className="h-4 w-4" strokeWidth={1.5} />
-                      </span>
-                      <h3 className="text-base font-bold text-foreground">{b.title}</h3>
+                    <div className="flex h-full w-full flex-col justify-between rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <span
+                          className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${
+                            isOrange
+                              ? "bg-ember-100 text-ember-600 dark:bg-ember-700/30 dark:text-ember-300"
+                              : "bg-teal-100 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300"
+                          }`}
+                        >
+                          <Icon className="h-6 w-6" />
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className={
+                            isOrange
+                              ? "border-ember-300 text-ember-700 dark:border-ember-700/60 dark:text-ember-300"
+                              : "border-teal-300 text-teal-800 dark:border-teal-800 dark:text-teal-300"
+                          }
+                        >
+                          {p.badge}
+                        </Badge>
+                      </div>
+
+                      <div className="mt-6">
+                        <h3 className="text-xl font-bold text-foreground">{p.title}</h3>
+                        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{p.desc}</p>
+                      </div>
                     </div>
-                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{b.detail}</p>
-                  </div>
-                );
-              })}
-            </div>
+                  </TiltedCard>
+                </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* 4. HUMANISE NUMBERED FEATURED EVENTS SHOWCASE (01 / 04 STYLE) */}
-        <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28">
-          <div className="gs-reveal flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
-            <div>
-              <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                Featured Initiatives
-              </div>
-              <h2 className="mt-2 font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-                Active drives open for onboarding
-              </h2>
-            </div>
-            <div className="font-mono text-sm font-semibold tabular-nums text-muted-foreground">
-              {featuredEvents.length > 0
-                ? `${String(safeShowcaseIdx + 1).padStart(2, "0")} / ${String(featuredEvents.length).padStart(2, "0")}`
-                : "01 / 04"}
-            </div>
-          </div>
+        {/* 3. ONE DARK SECTION WITH VANTA DOTS (01 / 04 SHOWCASE) */}
+        <section
+          id="vanta-dots"
+          className="relative overflow-hidden border-y border-teal-500/20 bg-[#071115] py-20 text-white sm:py-28"
+        >
+          <Suspense
+            fallback={
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[#071115]"
+              />
+            }
+          >
+            <VantaDotsBg />
+          </Suspense>
 
-          {featuredEvents.length > 0 ? (
-            <div className="gs-reveal mt-10 grid gap-10 lg:grid-cols-12 lg:items-start">
-              {/* Interactive numbered index list */}
-              <div className="divide-y divide-border border-y border-border lg:col-span-7">
-                {featuredEvents.map((ev, idx) => {
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#071115]/70 via-[#071115]/45 to-[#071115]/85"
+          />
+
+          <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="gs-reveal flex flex-wrap items-end justify-between gap-4 border-b border-white/15 pb-6">
+              <div>
+                <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.2em] text-teal-300">
+                  <span className="h-2 w-2 rounded-full bg-ember-500" />
+                  <span>02 · Featured Drives Matrix</span>
+                </div>
+                <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-5xl">
+                  Active initiatives in motion
+                </h2>
+              </div>
+              <div className="font-mono text-base font-bold tabular-nums text-ember-400">
+                {String(safeShowcaseIdx + 1).padStart(2, "0")} /{" "}
+                {String(showcaseItems.length).padStart(2, "0")}
+              </div>
+            </div>
+
+            <div className="gs-reveal mt-10 grid gap-8 lg:grid-cols-12 lg:items-start">
+              <div className="divide-y divide-white/15 border-y border-white/15 lg:col-span-7">
+                {showcaseItems.map((ev, idx) => {
                   const isActive = idx === safeShowcaseIdx;
                   return (
                     <button
@@ -551,32 +636,30 @@ export function LandingPage() {
                       onMouseEnter={() => setActiveShowcaseIdx(idx)}
                       onFocus={() => setActiveShowcaseIdx(idx)}
                       onClick={() => setActiveShowcaseIdx(idx)}
-                      className={`group flex w-full items-center justify-between gap-4 px-3 py-6 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        isActive ? "bg-secondary/50 dark:bg-secondary/35" : "hover:bg-muted/60"
+                      className={`group flex w-full items-center justify-between gap-4 px-4 py-5 text-left transition ${
+                        isActive ? "bg-teal-950/65" : "hover:bg-white/5"
                       }`}
                     >
-                      <div className="flex items-start gap-5">
+                      <div className="flex items-start gap-4">
                         <span
-                          className={`font-mono text-sm font-semibold pt-1 ${
-                            isActive ? "text-primary" : "text-muted-foreground"
+                          className={`font-mono text-sm font-bold pt-0.5 ${
+                            isActive ? "text-ember-400" : "text-teal-400/70"
                           }`}
                         >
                           {String(idx + 1).padStart(2, "0")}
                         </span>
                         <div>
-                          <div className="font-serif text-xl font-semibold text-foreground sm:text-2xl">
-                            {ev.title}
-                          </div>
-                          <div className="mt-1 text-xs font-medium text-muted-foreground">
-                            {ev.cause} · {ev.city} · {new Date(ev.start_at).toLocaleDateString()}
+                          <div className="text-lg font-bold text-white sm:text-xl">{ev.title}</div>
+                          <div className="mt-1 text-xs text-slate-300">
+                            {ev.cause} · {ev.city} · {formatIndianDate(ev.start_at)}
                           </div>
                         </div>
                       </div>
                       <ArrowRight
                         className={`h-4 w-4 shrink-0 transition-transform ${
                           isActive
-                            ? "translate-x-0 text-primary"
-                            : "-translate-x-1 text-muted-foreground opacity-60 group-hover:translate-x-0"
+                            ? "translate-x-0 text-ember-400"
+                            : "-translate-x-1 text-slate-400 group-hover:translate-x-0"
                         }`}
                       />
                     </button>
@@ -584,215 +667,230 @@ export function LandingPage() {
                 })}
               </div>
 
-              {/* GSAP Reveal Preview Card */}
-              {activeEvent && (
-                <div className="rounded-3xl border border-border bg-card p-7 shadow-sm lg:col-span-5">
+              {activeShowcase && (
+                <div
+                  ref={showcasePreviewRef}
+                  className="rounded-3xl border border-white/15 bg-[#0b1a1f]/90 p-7 shadow-2xl backdrop-blur-md lg:col-span-5"
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">{activeEvent.cause}</Badge>
-                    <Badge variant="success">{activeEvent.open_spots} spots open</Badge>
+                    <span className="rounded-full bg-teal-500/20 px-3 py-1 text-xs font-semibold text-teal-300">
+                      {activeShowcase.cause}
+                    </span>
+                    <span className="rounded-full bg-ember-500/20 px-3 py-1 text-xs font-semibold text-ember-300">
+                      {activeShowcase.open_spots} spots open
+                    </span>
                   </div>
-                  <h3 className="mt-5 font-serif text-2xl font-semibold leading-snug text-foreground">
-                    {activeEvent.title}
+
+                  <h3 className="mt-5 text-2xl font-bold leading-snug text-white">
+                    {activeShowcase.title}
                   </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                    {activeEvent.description}
+                  <p className="mt-3 text-sm leading-relaxed text-slate-300">
+                    {activeShowcase.description}
                   </p>
-                  <div className="mt-6 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
+
+                  <div className="mt-6 space-y-2 border-t border-white/10 pt-4 text-xs text-slate-300">
                     <div className="flex justify-between">
-                      <span>Location</span>
-                      <span className="font-semibold text-foreground">{activeEvent.city}</span>
+                      <span>City</span>
+                      <span className="font-semibold text-white">{activeShowcase.city}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Scheduled Date</span>
-                      <span className="font-semibold text-foreground">
-                        {new Date(activeEvent.start_at).toLocaleDateString()}
+                      <span>Date</span>
+                      <span className="font-semibold text-white">
+                        {formatIndianDate(activeShowcase.start_at)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Roster Status</span>
-                      <span className="font-semibold capitalize text-foreground">
-                        {activeEvent.approved_count}/{activeEvent.volunteers_needed} confirmed
+                      <span>Roster</span>
+                      <span className="font-semibold text-teal-300">
+                        {activeShowcase.approved_count}/{activeShowcase.volunteers_needed}
                       </span>
                     </div>
                   </div>
+
                   <div className="mt-6 flex gap-3">
                     <Link
-                      to={`/events/${activeEvent.id}`}
-                      className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-95"
+                      to={showcaseIsFallback ? "/nearby" : `/events/${activeShowcase.id}`}
+                      className="btn-tactile inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-ember-500 px-5 text-xs font-bold text-white hover:bg-ember-600"
                     >
-                      View Shifts & Apply <ArrowRight className="h-3.5 w-3.5" />
+                      <span>
+                        {showcaseIsFallback ? "Explore on Nearby Map" : "View Shifts & Apply"}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
                 </div>
               )}
             </div>
-          ) : (
-            <div className="mt-8 rounded-3xl border border-dashed border-border bg-card p-10 text-center">
-              <HeartHandshake className="mx-auto h-8 w-8 text-primary" strokeWidth={1.5} />
-              <h3 className="mt-3 font-serif text-xl font-semibold">Live NGO initiatives load here</h3>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                Open drives appear automatically when connected to the SevaConnect server. You can also explore map search directly.
-              </p>
+          </div>
+        </section>
+
+        {/* 4. NEARBY OPPORTUNITIES SPOTLIGHT GRID */}
+        <section id="nearby-grid" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-24">
+          <div className="gs-reveal flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-teal-700 dark:text-teal-400">
+                03 · Nearby Opportunities
+              </div>
+              <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                Ready for your local chapter
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {events.length > 0 && nearbyTotalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold tabular-nums text-muted-foreground">
+                    {safeNearbyPage + 1}/{nearbyTotalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={() => setNearbyPage((p) => (p - 1 + nearbyTotalPages) % nearbyTotalPages)}
+                    aria-label="Previous nearby events page"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={() => setNearbyPage((p) => (p + 1) % nearbyTotalPages)}
+                    aria-label="Next nearby events page"
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
               <Link
                 to="/nearby"
-                className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground"
+                className="btn-tactile inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-bold text-foreground hover:border-teal-500/50 hover:bg-muted"
               >
-                Open Nearby Map
+                <Compass className="h-3.5 w-3.5 text-ember-500" />
+                <span>Open Interactive Map</span>
               </Link>
+            </div>
+          </div>
+
+          {events.length > 0 ? (
+            <div className="gs-reveal mt-10 grid gap-5 md:grid-cols-3">
+              {visibleNearbyEvents.map((ev) => (
+                <SpotlightCard
+                  key={ev.id}
+                  theme={theme}
+                  spotlightColor={theme === "dark" ? "#2dd4bf" : "#0f766e"}
+                  intensity={theme === "dark" ? 0.16 : 0.12}
+                  className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Badge variant="secondary" className="bg-teal-100 text-teal-900 dark:bg-teal-950/60 dark:text-teal-200">
+                        {ev.cause}
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-ember-600 dark:text-ember-400">
+                        <Users className="h-3.5 w-3.5" /> {ev.open_spots} open
+                      </span>
+                    </div>
+                    <h3 className="mt-4 text-lg font-bold text-foreground">{ev.title}</h3>
+                    <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <MapPin className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>
+                        {ev.city} · {formatIndianDate(ev.start_at)}
+                      </span>
+                    </div>
+                    <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+                      {ev.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-6 flex items-center justify-between border-t border-border pt-4">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(ev.required_skills || []).slice(0, 2).map((sk) => (
+                        <Badge key={sk} variant="outline" size="sm">
+                          {sk.replace(/_/g, " ")}
+                        </Badge>
+                      ))}
+                    </div>
+                    <Link
+                      to={`/events/${ev.id}`}
+                      className="text-xs font-bold text-teal-700 hover:text-ember-600 hover:underline dark:text-teal-300"
+                    >
+                      View Shifts →
+                    </Link>
+                  </div>
+                </SpotlightCard>
+              ))}
+            </div>
+          ) : (
+            <div className="gs-reveal mt-10 grid gap-5 md:grid-cols-3">
+              {[
+                {
+                  tag: "GPS Radius Search",
+                  title: "Find drives 5–50 km away",
+                  desc: "Use live location or any city pincode to discover vetted neighborhood drives.",
+                  to: "/nearby"
+                },
+                {
+                  tag: "Cause Filters",
+                  title: "Match skills & shifts",
+                  desc: "Filter open drives across healthcare, education, relief logistics, and climate.",
+                  to: "/events"
+                },
+                {
+                  tag: "Verified Onboarding",
+                  title: "Apply once to join the field",
+                  desc: "Submit skills and availability once to unlock shift bookings and offline QR passes.",
+                  to: "/register"
+                }
+              ].map((card) => (
+                <SpotlightCard
+                  key={card.title}
+                  theme={theme}
+                  spotlightColor={theme === "dark" ? "#fb923c" : "#0f766e"}
+                  intensity={theme === "dark" ? 0.16 : 0.12}
+                  className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
+                >
+                  <div>
+                    <Badge variant="secondary" className="bg-teal-100 text-teal-900 dark:bg-teal-950/60 dark:text-teal-200">
+                      {card.tag}
+                    </Badge>
+                    <h3 className="mt-4 text-lg font-bold text-foreground">{card.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
+                  </div>
+                  <div className="mt-6 border-t border-border pt-4">
+                    <Link
+                      to={card.to}
+                      className="text-xs font-bold text-ember-600 hover:underline dark:text-ember-400"
+                    >
+                      {card.tag} →
+                    </Link>
+                  </div>
+                </SpotlightCard>
+              ))}
             </div>
           )}
         </section>
 
-        {/* 5. ANKRA NEARBY CARD GRID WITH CATEGORY TAGS & PAGER */}
-        <section className="border-t border-border bg-secondary/25 py-20 dark:bg-card/30 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <div className="gs-reveal flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                  Nearby Opportunities
-                </div>
-                <h2 className="mt-2 font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Ready for your local chapter
-                </h2>
-              </div>
-              <div className="flex items-center gap-3">
-                {events.length > 0 && nearbyTotalPages > 1 && (
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">
-                      {safeNearbyPage + 1}/{nearbyTotalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => setNearbyPage((p) => (p - 1 + nearbyTotalPages) % nearbyTotalPages)}
-                      aria-label="Previous nearby events page"
-                    >
-                      <ArrowLeft className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => setNearbyPage((p) => (p + 1) % nearbyTotalPages)}
-                      aria-label="Next nearby events page"
-                    >
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                )}
-                <Link
-                  to="/nearby"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
-                >
-                  Open Live Map <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            </div>
-
-            {events.length > 0 ? (
-              <div className="gs-reveal mt-10 grid gap-5 md:grid-cols-3">
-                {visibleNearbyEvents.map((ev) => (
-                  <SpotlightCard
-                    key={ev.id}
-                    theme={theme}
-                    spotlightColor={theme === "dark" ? "#4bbd86" : "#275942"}
-                    intensity={theme === "dark" ? 0.16 : 0.12}
-                    className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Badge variant="secondary">{ev.cause}</Badge>
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                          <Users className="h-3.5 w-3.5" /> {ev.open_spots} open
-                        </span>
-                      </div>
-                      <h3 className="mt-4 font-serif text-xl font-semibold text-foreground">
-                        {ev.title}
-                      </h3>
-                      <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <MapPin className="h-3.5 w-3.5 text-primary" />
-                        <span>
-                          {ev.city} · {new Date(ev.start_at).toLocaleDateString()}
-                        </span>
-                      </div>
-                      <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-                        {ev.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-6 flex items-center justify-between border-t border-border pt-4">
-                      <div className="flex flex-wrap gap-1.5">
-                        {(ev.required_skills || []).slice(0, 2).map((sk) => (
-                          <Badge key={sk} variant="outline" size="sm">
-                            {sk.replace(/_/g, " ")}
-                          </Badge>
-                        ))}
-                      </div>
-                      <Link
-                        to={`/events/${ev.id}`}
-                        className="text-xs font-semibold text-primary hover:underline"
-                      >
-                        View Shifts →
-                      </Link>
-                    </div>
-                  </SpotlightCard>
-                ))}
-              </div>
-            ) : (
-              <div className="gs-reveal mt-10 grid gap-5 md:grid-cols-3">
-                {[
-                  { tag: "GPS Radius Search", title: "Find drives within 5–50 km", desc: "Use live location or any pincode to discover vetted neighborhood shifts.", to: "/nearby" },
-                  { tag: "Cause Filters", title: "Match your skills & schedule", desc: "Filter active drives across education, medical aid, logistics, and environment.", to: "/events" },
-                  { tag: "Volunteer Onboarding", title: "Ready to join a field team?", desc: "Submit your skills once to unlock verified shift bookings and offline QR check-in.", to: "/register" }
-                ].map((item) => (
-                  <SpotlightCard
-                    key={item.title}
-                    theme={theme}
-                    spotlightColor={theme === "dark" ? "#4bbd86" : "#275942"}
-                    intensity={theme === "dark" ? 0.16 : 0.12}
-                    className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
-                  >
-                    <div>
-                      <Badge variant="secondary">{item.tag}</Badge>
-                      <h3 className="mt-4 font-serif text-xl font-semibold text-foreground">{item.title}</h3>
-                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
-                    </div>
-                    <div className="mt-6 border-t border-border pt-4">
-                      <Link to={item.to} className="text-xs font-semibold text-primary hover:underline">
-                        Open {item.tag} →
-                      </Link>
-                    </div>
-                  </SpotlightCard>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* 6. TESTIMONIALS CAROUSEL WITH 01 / 06 COUNTER & ARROWS */}
-        <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28">
-          <div className="gs-reveal rounded-3xl border border-border bg-card p-8 sm:p-14">
+        {/* 5. TESTIMONIALS CAROUSEL (01 / 06) + PARTNER NGO MARQUEE */}
+        <section id="voices" className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+          <div className="gs-reveal rounded-3xl border border-border bg-card p-8 shadow-sm sm:p-12">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
               <div>
-                <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                <div className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-ember-600 dark:text-ember-400">
                   Voices From The Field
                 </div>
-                <h2 className="mt-1 font-serif text-2xl font-semibold sm:text-3xl">
+                <h2 className="mt-1 text-2xl font-extrabold sm:text-3xl">
                   Volunteers & NGO Coordinators
                 </h2>
               </div>
 
               <div className="flex items-center gap-3">
-                <span
-                  aria-live="polite"
-                  className="font-mono text-sm font-semibold tabular-nums text-foreground"
-                >
+                <span aria-live="polite" className="font-mono text-sm font-bold tabular-nums text-foreground">
                   {String(testimonialIdx + 1).padStart(2, "0")} /{" "}
-                  {String(TESTIMONIALS.length).padStart(2, "0")}
+                  {String(testimonials.length).padStart(2, "0")}
                 </span>
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={() => cycleTestimonial(-1)}
+                  onClick={() => setTestimonialIdx((i) => (i - 1 + testimonials.length) % testimonials.length)}
                   aria-label="Previous testimonial"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -800,7 +898,7 @@ export function LandingPage() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={() => cycleTestimonial(1)}
+                  onClick={() => setTestimonialIdx((i) => (i + 1) % testimonials.length)}
                   aria-label="Next testimonial"
                 >
                   <ArrowRight className="h-4 w-4" />
@@ -808,27 +906,29 @@ export function LandingPage() {
               </div>
             </div>
 
-            <div ref={testimonialRef} className="py-10 sm:py-12">
-              <blockquote className="max-w-4xl font-serif text-2xl font-normal leading-relaxed text-foreground sm:text-4xl sm:leading-snug">
+            <div ref={testimonialRef} className="py-8 sm:py-10">
+              <blockquote className="max-w-4xl font-serif text-xl leading-relaxed text-foreground sm:text-3xl sm:leading-snug">
                 “{activeTestimonial.quote}”
               </blockquote>
-              <div className="mt-8 flex items-center justify-between gap-4">
+              <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="text-base font-bold text-foreground">{activeTestimonial.name}</div>
-                  <div className="text-xs font-medium text-muted-foreground">{activeTestimonial.role}</div>
+                  <div className="text-xs font-medium text-teal-700 dark:text-teal-300">
+                    {activeTestimonial.role}
+                  </div>
                 </div>
                 <div className="flex gap-1.5" role="tablist" aria-label="Choose testimonial">
-                  {TESTIMONIALS.map((item, idx) => (
+                  {testimonials.map((item, idx) => (
                     <button
                       key={item.name}
                       type="button"
                       role="tab"
                       aria-selected={idx === testimonialIdx}
-                      aria-label={`View quote ${idx + 1} from ${item.name}`}
+                      aria-label={`View quote ${idx + 1}`}
                       onClick={() => setTestimonialIdx(idx)}
                       className={`h-2 rounded-full transition-all ${
                         idx === testimonialIdx
-                          ? "w-7 bg-primary"
+                          ? "w-7 bg-gradient-to-r from-teal-500 to-ember-500"
                           : "w-2 bg-border hover:bg-muted-foreground"
                       }`}
                     />
@@ -837,122 +937,58 @@ export function LandingPage() {
               </div>
             </div>
           </div>
-        </section>
 
-        {/* 7. PARTNER NGO PLACEHOLDER MARQUEE (MAGIC UI) */}
-        <section className="border-t border-border py-14 sm:py-16">
-          <div className="mx-auto mb-6 max-w-7xl px-4 text-center sm:px-6">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-              Built for community coalitions · Sample Partner NGOs
-            </span>
-          </div>
-          <Marquee
-            pauseOnHover
-            repeat={3}
-            className={reducedMotion ? "[&_div]:!animate-none justify-center" : ""}
-          >
-            {PARTNER_NGOS.map((ngo) => (
-              <div
-                key={ngo.name}
-                className="flex items-center gap-3 rounded-full border border-border bg-card px-5 py-2.5 text-sm shadow-sm"
-              >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-secondary font-serif text-xs font-bold text-secondary-foreground">
-                  {ngo.name.charAt(0)}
-                </span>
-                <span className="font-semibold text-foreground">{ngo.name}</span>
-                <span className="text-xs text-muted-foreground">· {ngo.sector}</span>
-              </div>
-            ))}
-          </Marquee>
-        </section>
-
-        {/* 8. DECORATIVE FOREST-GREEN ANKRA FOOTER */}
-        <footer className="relative overflow-hidden bg-ngo-900 px-4 pb-12 pt-16 text-cream-100 sm:px-8 sm:pt-24">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-ngo-700/35 blur-3xl"
-          />
-          <div className="relative mx-auto max-w-7xl">
-            <div className="grid gap-12 border-b border-cream-100/15 pb-14 lg:grid-cols-12">
-              <div className="space-y-6 lg:col-span-6">
-                <div className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.2em] text-sage-200">
-                  <Leaf className="h-4 w-4 text-emerald-300" />
-                  <span>SevaConnect Community Portal</span>
-                </div>
-                <h2 className="font-serif text-3xl font-semibold leading-tight text-cream-50 sm:text-5xl">
-                  Rooted in service. Verified on the ground.
-                </h2>
-                <p className="max-w-md text-sm leading-relaxed text-cream-200/80">
-                  Empowering citizens and local NGO teams with calm shift scheduling, live map matching, and verified field attendance.
-                </p>
-                <div className="pt-2">
-                  <Link
-                    to="/register"
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-cream-100 px-6 text-sm font-semibold text-ngo-900 transition-colors hover:bg-sage-100"
-                  >
-                    Apply to Volunteer <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              </div>
-
-              <div className="grid gap-8 sm:grid-cols-2 lg:col-span-6">
-                <div>
-                  <div className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-sage-200">
-                    Explore Portal
-                  </div>
-                  <ul className="mt-4 space-y-3 text-sm text-cream-200/85">
-                    <li>
-                      <Link to="/nearby" className="hover:text-white hover:underline underline-offset-4">
-                        Nearby Events Map
-                      </Link>
-                    </li>
-                    <li>
-                      <Link to="/events" className="hover:text-white hover:underline underline-offset-4">
-                        All Open Initiatives
-                      </Link>
-                    </li>
-                    <li>
-                      <Link to="/register" className="hover:text-white hover:underline underline-offset-4">
-                        Volunteer Application
-                      </Link>
-                    </li>
-                    <li>
-                      <Link to="/login" className="hover:text-white hover:underline underline-offset-4">
-                        Member Sign In (Email / QR)
-                      </Link>
-                    </li>
-                  </ul>
-                </div>
-
-                <div>
-                  <div className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-sage-200">
-                    Field Coordination Desk
-                  </div>
-                  <ul className="mt-4 space-y-3 text-sm text-cream-200/85">
-                    <li className="flex items-center gap-2.5">
-                      <Mail className="h-4 w-4 shrink-0 text-emerald-300" />
-                      <span>hello@sevaconnect.org</span>
-                    </li>
-                    <li className="flex items-center gap-2.5">
-                      <Phone className="h-4 w-4 shrink-0 text-emerald-300" />
-                      <span>+91 (011) 4089-2400</span>
-                    </li>
-                    <li className="text-xs leading-relaxed text-cream-200/70">
-                      Mon – Sat · 09:00 – 18:00 IST
-                      <br />
-                      Community Volunteer & NGO Network
-                    </li>
-                  </ul>
-                </div>
-              </div>
+          <div className="pt-12">
+            <div className="mb-5 text-center font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-muted-foreground">
+              Partner NGO Coalition · Sample Network
             </div>
+            <Marquee
+              pauseOnHover
+              repeat={3}
+              className={reducedMotion ? "[&_div]:!animate-none justify-center" : ""}
+            >
+              {PARTNER_NGOS.map((ngo) => (
+                <div
+                  key={ngo.name}
+                  className="flex items-center gap-3 rounded-full border border-border bg-card px-5 py-2.5 text-sm shadow-sm"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">
+                    {ngo.name.charAt(0)}
+                  </span>
+                  <span className="font-semibold text-foreground">{ngo.name}</span>
+                  <span className="text-xs text-ember-600 dark:text-ember-400">· {ngo.sector}</span>
+                </div>
+              ))}
+            </Marquee>
+          </div>
+        </section>
 
-            <div className="flex flex-col items-start justify-between gap-3 pt-8 text-xs text-cream-200/65 sm:flex-row sm:items-center">
-              <div>© {new Date().getFullYear()} SevaConnect. Built for verifiable community impact.</div>
-              <div>Open-source frontend stack attributed in CREDITS.md</div>
+        {/* 6. FOOTER */}
+        <footer className="border-t border-border bg-teal-950 px-4 py-14 text-slate-100 sm:px-8">
+          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
+            <div>
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-teal-300">
+                <HeartHandshake className="h-4 w-4 text-ember-400" />
+                <span>SevaConnect</span>
+              </div>
+              <p className="mt-2 max-w-md text-sm text-slate-300">
+                Empowering local NGO chapters and field volunteers with reliable shift coordination and verified hours.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-6 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5 text-teal-300" /> hello@sevaconnect.org
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Phone className="h-3.5 w-3.5 text-ember-400" /> +91 (011) 4089-2400
+              </span>
+              <ShieldCheck className="h-4 w-4 text-teal-400" aria-hidden="true" />
             </div>
           </div>
         </footer>
+
+        {/* 7. KEEP SCROLLING TO THE NEXT PAGE */}
+        <KeepScrollingNextPage nextPath="/nearby" />
       </div>
     </SmoothScrollProvider>
   );

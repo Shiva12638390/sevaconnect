@@ -17,6 +17,7 @@ import { Activity, BarChart3, ShieldAlert } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { AnimatedCard, AnimatedCounter } from "../../components/motion/MotionPrimitives";
 import { useTheme } from "../../contexts/ThemeContext";
+import { formatIndianDateTime } from "../../lib/formatters";
 
 interface AnalyticsOverview {
   kpis: {
@@ -261,7 +262,7 @@ export function AnalyticsAuditPage() {
               {logs.map((log) => (
                 <tr key={log.id} className="border-b border-slate-100 dark:border-slate-800/70">
                   <td className="py-2 pr-3 whitespace-nowrap text-slate-500">
-                    {new Date(log.created_at).toLocaleString()}
+                    {formatIndianDateTime(log.created_at)}
                   </td>
                   <td className="py-2 pr-3 capitalize">{log.actor_role}</td>
                   <td className="py-2 pr-3 font-mono font-semibold text-teal-700 dark:text-teal-400">{log.action}</td>

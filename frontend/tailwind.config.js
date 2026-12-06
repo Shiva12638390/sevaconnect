@@ -8,7 +8,7 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', "system-ui", "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
-        serif: ['"Fraunces"', "Georgia", "Cambria", '"Times New Roman"', "serif"],
+        serif: ['"Fraunces"', "Georgia", "serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
       },
       colors: {
@@ -29,6 +29,18 @@ export default {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))"
         },
+        success: {
+          DEFAULT: "hsl(var(--success))",
+          foreground: "hsl(var(--success-foreground))"
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))"
+        },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          foreground: "hsl(var(--info-foreground))"
+        },
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))"
@@ -45,32 +57,26 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))"
         },
-        // Harmonized SevaConnect emerald + Ankra botanical palette
         ngo: {
-          50: "#f3f7f4",
-          100: "#e1ece4",
-          200: "#c4dacb",
-          300: "#9abfa8",
-          400: "#6ca082",
-          500: "#478162",
-          600: "#2e654a",
-          700: "#234f3b",
-          800: "#1b3f2f",
-          900: "#153226",
-          950: "#0c1d16"
+          50: "#f0fdfa",
+          100: "#ccfbf1",
+          200: "#99f6e4",
+          400: "#2dd4bf",
+          500: "#14b8a6",
+          600: "#0d9488",
+          700: "#0f766e",
+          800: "#115e59",
+          900: "#134e4a",
+          950: "#042f2e"
         },
-        cream: {
-          50: "#fbf9f5",
-          100: "#f7f2ec",
-          200: "#ebe4d8",
-          300: "#dad0bf"
-        },
-        sage: {
-          100: "#dde0ba",
-          200: "#caceab",
-          500: "#5c6e56",
-          700: "#3e5038",
-          800: "#2d3c2c"
+        ember: {
+          50: "#fff7ed",
+          100: "#ffedd5",
+          200: "#fed7aa",
+          400: "#fb923c",
+          500: "#f97316",
+          600: "#ea580c",
+          700: "#c2410c"
         }
       },
       borderRadius: {
@@ -86,11 +92,22 @@ export default {
         "marquee-vertical": {
           from: { transform: "translateY(0)" },
           to: { transform: "translateY(calc(-100% - var(--gap, 1.5rem)))" }
+        },
+        "shimmer-slide": {
+          to: { transform: "translate(calc(100cqw - 100%), 0)" }
+        },
+        "spin-around": {
+          "0%": { transform: "translateZ(0) rotate(0)" },
+          "15%, 35%": { transform: "translateZ(0) rotate(90deg)" },
+          "65%, 85%": { transform: "translateZ(0) rotate(270deg)" },
+          "100%": { transform: "translateZ(0) rotate(360deg)" }
         }
       },
       animation: {
         marquee: "marquee var(--duration, 36s) linear infinite",
-        "marquee-vertical": "marquee-vertical var(--duration, 36s) linear infinite"
+        "marquee-vertical": "marquee-vertical var(--duration, 36s) linear infinite",
+        "shimmer-slide": "shimmer-slide var(--speed) ease-in-out infinite alternate",
+        "spin-around": "spin-around calc(var(--speed) * 2) infinite linear"
       }
     }
   },

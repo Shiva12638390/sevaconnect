@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { animate, motion, useReducedMotion } from "framer-motion";
+import { formatIndianNumber } from "@/lib/formatters";
 
 export function PageTransition({ children }: { children: React.ReactNode }) {
   const reduced = useReducedMotion();
@@ -61,17 +62,71 @@ export function ScrollReveal({
   );
 }
 
+export function StaggerList({
+  children,
+  className = ""
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const reduced = useReducedMotion();
+  return (
+    <motion.div
+      initial={reduced ? "visible" : "hidden"}
+      animate="visible"
+      variants={{
+        hidden: {},
+        visible: {
+          transition: {
+            staggerChildren: reduced ? 0 : 0.04
+          }
+        }
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+export function StaggerItem({
+  children,
+  className = ""
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const reduced = useReducedMotion();
+  return (
+    <motion.div
+      variants={{
+        hidden: reduced ? { opacity: 1 } : { opacity: 0, y: 10 },
+        visible: {
+          opacity: 1,
+          y: 0,
+          transition: { duration: reduced ? 0 : 0.22, ease: "easeOut" }
+        }
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 export function MotionButton({
   children,
   className = "",
+  type = "button",
   ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const reduced = useReducedMotion();
   return (
     <motion.button
+      type={type}
       whileTap={reduced || rest.disabled ? undefined : { scale: 0.97 }}
       whileHover={reduced || rest.disabled ? undefined : { y: -1 }}
-      transition={{ duration: 0.12 }}
+      transition={{ duration: reduced ? 0 : 0.14, ease: "easeOut" }}
       className={className}
       {...(rest as Record<string, unknown>)}
     >
@@ -107,7 +162,10 @@ export function AnimatedCounter({
     return () => controls.stop();
   }, [value, reduced]);
 
-  const formatted = decimals > 0 ? display.toFixed(decimals) : Math.round(display).toLocaleString();
+  const formatted =
+    decimals > 0
+      ? formatIndianNumber(display, decimals)
+      : formatIndianNumber(Math.round(display), 0);
   return (
     <span>
       {formatted}

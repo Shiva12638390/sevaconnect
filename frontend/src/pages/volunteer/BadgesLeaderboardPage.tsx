@@ -119,9 +119,7 @@ export function BadgesLeaderboardPage() {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-sm">{m.title}</div>
-                    </div>
+                    <div className="text-sm font-bold">{m.title}</div>
                     <Medal className={`h-5 w-5 shrink-0 ${m.earned ? "text-amber-500" : "text-slate-400"}`} />
                   </div>
                   <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{m.description}</p>

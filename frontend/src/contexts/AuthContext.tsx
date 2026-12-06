@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens } from "../api/client";
-import i18n from "../i18n";
 import { clearOfflineQr } from "../lib/offlineDb";
 import { User } from "../types";
 
@@ -21,13 +20,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const syncUserLanguage = (u: User) => {
-    if (u.preferred_language && u.preferred_language !== i18n.language) {
-      i18n.changeLanguage(u.preferred_language);
-      localStorage.setItem("sevaconnect_lang", u.preferred_language);
-    }
-  };
-
   const refreshUser = useCallback(async () => {
     const { accessToken } = getStoredTokens();
     if (!accessToken) {
@@ -38,7 +30,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await apiFetch<User>("/auth/me");
       setUser(me);
-      syncUserLanguage(me);
       return me;
     } catch {
       clearStoredTokens();
@@ -61,7 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
     setStoredTokens(data.access_token, data.refresh_token);
     setUser(data.user);
-    syncUserLanguage(data.user);
     return data.user;
   };
 
@@ -73,7 +63,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
     setStoredTokens(data.access_token, data.refresh_token);
     setUser(data.user);
-    syncUserLanguage(data.user);
     return data.user;
   };
 
@@ -85,7 +74,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
     setStoredTokens(data.access_token, data.refresh_token);
     setUser(data.user);
-    syncUserLanguage(data.user);
     return data.user;
   };
 
@@ -97,7 +85,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
     setStoredTokens(data.access_token, data.refresh_token);
     setUser(data.user);
-    syncUserLanguage(data.user);
     return data.user;
   };
 

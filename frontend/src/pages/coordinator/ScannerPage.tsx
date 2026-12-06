@@ -5,6 +5,7 @@ import { apiFetch, ApiError } from "../../api/client";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatIndianTimeRange } from "../../lib/formatters";
 import {
   getQueuedScans,
   PendingOfflineScan,
@@ -252,8 +253,7 @@ export function ScannerPage() {
               <img src={eventQr.qr_data_uri} alt="Event Self Check-in QR" className="h-48 w-48 rounded-lg bg-white p-2" />
               <div className="mt-3 text-sm font-bold">{eventQr.event_title}</div>
               <div className="mt-1 text-xs text-slate-500">
-                QR v{eventQr.qr_version} • Valid window: {new Date(eventQr.valid_from).toLocaleString()} –{" "}
-                {new Date(eventQr.valid_until).toLocaleTimeString()}
+                QR v{eventQr.qr_version} • Valid window: {formatIndianTimeRange(eventQr.valid_from, eventQr.valid_until)}
               </div>
               <button
                 onClick={() => window.print()}

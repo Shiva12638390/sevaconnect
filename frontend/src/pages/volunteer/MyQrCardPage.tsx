@@ -5,6 +5,7 @@ import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client"
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatIndianDate } from "../../lib/formatters";
 import { clearOfflineQr, getOfflineQr, OfflineQrRecord, saveOfflineQr } from "../../lib/offlineDb";
 
 interface QrIdResponse {
@@ -135,7 +136,7 @@ export function MyQrCardPage() {
         </div>
         {offlineCached && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-            <WifiOff className="h-3.5 w-3.5" /> Offline Mode (Cached {new Date(cachedAt).toLocaleDateString()})
+            <WifiOff className="h-3.5 w-3.5" /> Offline Mode (Cached {formatIndianDate(cachedAt)})
           </span>
         )}
       </div>
@@ -177,7 +178,7 @@ export function MyQrCardPage() {
                 <div className="flex items-center gap-1.5 pt-1 text-teal-700 dark:text-teal-400">
                   <ShieldCheck className="h-4 w-4" />
                   <span>
-                    QR v{qrData.qr_version} • Valid until {new Date(qrData.expires_at).toLocaleDateString()}
+                    QR v{qrData.qr_version} • Valid until {formatIndianDate(qrData.expires_at)}
                   </span>
                 </div>
               </div>

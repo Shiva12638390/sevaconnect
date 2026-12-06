@@ -4,6 +4,7 @@ import { Clock, Download, Printer } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatIndianDateTime, formatIndianTime } from "../../lib/formatters";
 import { EventItem } from "../../types";
 
 interface AttendanceItem {
@@ -210,8 +211,8 @@ export function AttendancePage() {
                     {att.method.replace(/_/g, " ")}
                   </div>
                   <div className="text-slate-500">
-                    {new Date(att.check_in_at).toLocaleString()}
-                    {att.check_out_at ? ` → ${new Date(att.check_out_at).toLocaleTimeString()}` : " (Active)"}
+                    {formatIndianDateTime(att.check_in_at)}
+                    {att.check_out_at ? ` → ${formatIndianTime(att.check_out_at)}` : " (Active)"}
                   </div>
                 </td>
                 <td className="p-3 font-bold">{att.duration_hours} hrs</td>
