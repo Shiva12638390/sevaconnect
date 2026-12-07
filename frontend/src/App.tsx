@@ -1,7 +1,16 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
-import { RouteTransitionOverlay } from "./components/motion/RouteTransitionOverlay";
+const RouteTransitionOverlay = lazy(() =>
+  import("./components/motion/RouteTransitionOverlay").then((m) => ({
+    default: m.RouteTransitionOverlay
+  }))
+);
+const ServiceWorkerToast = lazy(() =>
+  import("./components/shared/ServiceWorkerToast").then((m) => ({
+    default: m.ServiceWorkerToast
+  }))
+);
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -300,7 +309,10 @@ export function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <RouteTransitionOverlay />
+          <Suspense fallback={null}>
+            <RouteTransitionOverlay />
+            <ServiceWorkerToast />
+          </Suspense>
           <AppShell>
             <AppRoutes />
           </AppShell>

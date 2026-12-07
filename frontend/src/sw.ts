@@ -12,6 +12,12 @@ clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST || []);
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 // Never cache API calls, health probes, WebSockets, or authenticated requests in runtime SW caches
 registerRoute(
   ({ url, request }) =>
