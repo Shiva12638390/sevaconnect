@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FileText, Hourglass, Search, ShieldCheck, Users } from "lucide-react";
+import React, { useEffect, useId, useMemo, useState } from "react";
+import { CheckCircle2, FileText, Hourglass, Search, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile, fetchPrivateBlobUrl } from "../../api/client";
 import { PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
 import { ConfirmDialog } from "../../components/shared/ConfirmDialog";
@@ -10,9 +10,11 @@ import { StatusBadge } from "../../components/shared/StatusBadge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
+import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
+import { validateEmail } from "../../lib/validation";
 import { User } from "../../types";
 
 const STATUS_FILTER_OPTIONS = [
@@ -21,6 +23,19 @@ const STATUS_FILTER_OPTIONS = [
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
   { value: "suspended", label: "Suspended" }
+];
+
+const ROLE_FILTER_OPTIONS = [
+  { value: "all", label: "All Roles" },
+  { value: "volunteer", label: "Volunteers" },
+  { value: "coordinator", label: "Coordinators" },
+  { value: "admin", label: "Admins" }
+];
+
+const ROLE_OPTIONS = [
+  { value: "volunteer", label: "Volunteer" },
+  { value: "coordinator", label: "Coordinator" },
+  { value: "admin", label: "Admin" }
 ];
 
 const BACKGROUND_OPTIONS = [
@@ -34,10 +49,18 @@ const BACKGROUND_OPTIONS = [
 export function AdminVolunteersPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const coordEmailId = useId();
+  const coordNameId = useId();
+  const coordCityId = useId();
 
   const [volunteers, setVolunteers] = useState<User[]>([]);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [roleFilter, setRoleFilter] = useState(isAdmin ? "all" : "volunteer");
   const [q, setQ] = useState("");
+  const [coordEmail, setCoordEmail] = useState("");
+  const [coordName, setCoordName] = useState("");
+  const [coordCity, setCoordCity] = useState("");
+  const [provisioning, setProvisioning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRevokeUser, setConfirmRevokeUser] = useState<User | null>(null);
@@ -45,11 +68,13 @@ export function AdminVolunteersPage() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  const load = async (overrides?: { status?: string; q?: string }) => {
+  const load = async (overrides?: { status?: string; role?: string; q?: string }) => {
     setLoading(true);
     const activeStatus = overrides?.status ?? statusFilter;
+    const activeRole = overrides?.role ?? roleFilter;
     const activeQ = overrides?.q ?? q;
     const params = new URLSearchParams();
+    if (isAdmin && activeRole) params.set("role", activeRole);
     if (activeStatus && activeStatus !== "all") params.set("status", activeStatus);
     if (activeQ.trim()) params.set("q", activeQ.trim());
     try {
@@ -64,7 +89,7 @@ export function AdminVolunteersPage() {
 
   useEffect(() => {
     load();
-  }, [statusFilter]);
+  }, [statusFilter, roleFilter]);
 
   const stats = useMemo(() => {
     let pendingCount = 0;
@@ -109,6 +134,75 @@ export function AdminVolunteersPage() {
       setErr(error instanceof ApiError ? error.message : "Failed to update background check.");
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const updateRole = async (id: string, role: string, fullName: string) => {
+    setErr("");
+    setMsg("");
+    setBusyId(id);
+    try {
+      await apiFetch(`/volunteers/${id}/role`, {
+        method: "PATCH",
+        body: JSON.stringify({ role })
+      });
+      setMsg(`Updated ${fullName}'s role to ${role}.`);
+      await load();
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Role update failed.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleProvisionCoordinator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+
+    const emailErr = validateEmail(coordEmail);
+    if (emailErr) {
+      setErr(emailErr);
+      return;
+    }
+    const cleanName = coordName.trim();
+    const cleanCity = coordCity.trim();
+    if (cleanName && cleanName.length < 2) {
+      setErr("Coordinator name must be at least 2 characters.");
+      return;
+    }
+    if (cleanCity && cleanCity.length < 2) {
+      setErr("City must be at least 2 characters.");
+      return;
+    }
+
+    setProvisioning(true);
+    try {
+      const res = await apiFetch<{ action: "created" | "updated"; user: User }>("/volunteers/coordinators", {
+        method: "POST",
+        body: JSON.stringify({
+          email: coordEmail.trim(),
+          full_name: cleanName,
+          city: cleanCity
+        })
+      });
+      setCoordEmail("");
+      setCoordName("");
+      setCoordCity("");
+      const nextRole = roleFilter === "volunteer" || roleFilter === "admin" ? "coordinator" : roleFilter;
+      if (nextRole !== roleFilter) {
+        setRoleFilter(nextRole);
+      }
+      await load({ role: nextRole });
+      setMsg(
+        res.action === "created"
+          ? `Added ${res.user.email} as an approved Coordinator — they can now click Continue with Google on Sign In.`
+          : `Promoted ${res.user.email} to approved Coordinator — they can sign in with Google right away.`
+      );
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to add coordinator.");
+    } finally {
+      setProvisioning(false);
     }
   };
 
@@ -159,7 +253,7 @@ export function AdminVolunteersPage() {
 
         <div className="grid min-w-0 gap-4 sm:grid-cols-3">
           <StatCard
-            label="Loaded Volunteers"
+            label={isAdmin ? "Loaded Accounts" : "Loaded Volunteers"}
             value={volunteers.length}
             hint="Matching active filter"
             icon={<Users className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
@@ -183,6 +277,69 @@ export function AdminVolunteersPage() {
           />
         </div>
 
+        {isAdmin && (
+          <Card>
+            <CardContent className="space-y-4 p-4 sm:p-5">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-teal-900/50 dark:text-teal-300">
+                  <UserPlus className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Add Coordinator by Email (Google Sign-In)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Pre-approve an email as a Coordinator so they can sign straight in via Continue with Google without a password, or promote an existing member.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleProvisionCoordinator} noValidate className="grid min-w-0 gap-3 sm:grid-cols-12 sm:items-end">
+                <div className="min-w-0 sm:col-span-5">
+                  <Label htmlFor={coordEmailId} requiredMark>
+                    Google Email Address
+                  </Label>
+                  <Input
+                    id={coordEmailId}
+                    type="email"
+                    autoComplete="email"
+                    spellCheck={false}
+                    required
+                    value={coordEmail}
+                    onChange={(e) => setCoordEmail(e.target.value)}
+                    placeholder="coordinator@gmail.com"
+                  />
+                </div>
+                <div className="min-w-0 sm:col-span-3">
+                  <Label htmlFor={coordNameId}>Full Name (Optional)</Label>
+                  <Input
+                    id={coordNameId}
+                    maxLength={120}
+                    value={coordName}
+                    onChange={(e) => setCoordName(e.target.value)}
+                    placeholder="Full name"
+                  />
+                </div>
+                <div className="min-w-0 sm:col-span-2">
+                  <Label htmlFor={coordCityId}>City (Optional)</Label>
+                  <Input
+                    id={coordCityId}
+                    maxLength={80}
+                    value={coordCity}
+                    onChange={(e) => setCoordCity(e.target.value)}
+                    placeholder="Bengaluru"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Button type="submit" loading={provisioning} className="w-full">
+                    Add Coordinator
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        )}
+
         <Card>
           <CardContent className="p-4">
             <form onSubmit={handleSearchSubmit} className="flex min-w-0 flex-wrap items-center gap-3">
@@ -198,7 +355,30 @@ export function AdminVolunteersPage() {
                 />
               </div>
 
-              <div className="w-full min-w-0 sm:w-48">
+              {isAdmin && (
+                <div className="w-full min-w-0 sm:w-44">
+                  <Select
+                    value={roleFilter}
+                    items={ROLE_FILTER_OPTIONS}
+                    onValueChange={(value) => {
+                      if (value !== null) setRoleFilter(value);
+                    }}
+                  >
+                    <SelectTrigger aria-label="Filter users by role">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ROLE_FILTER_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="w-full min-w-0 sm:w-44">
                 <Select
                   value={statusFilter}
                   items={STATUS_FILTER_OPTIONS}
@@ -275,8 +455,38 @@ export function AdminVolunteersPage() {
                               {v.email}
                             </p>
                           </div>
-                          <StatusBadge value={v.status} />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge value={v.role} />
+                            <StatusBadge value={v.status} />
+                          </div>
                         </div>
+
+                        {isAdmin && (
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                              Role
+                            </span>
+                            <Select
+                              value={v.role}
+                              items={ROLE_OPTIONS}
+                              disabled={isRowBusy || v.id === user?.id}
+                              onValueChange={(value) => {
+                                if (value !== null) updateRole(v.id, value, v.full_name);
+                              }}
+                            >
+                              <SelectTrigger aria-label={`Role for ${v.full_name}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {ROLE_OPTIONS.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
 
                         <div className="space-y-1 text-slate-600 dark:text-slate-300">
                           <div className="font-medium">
@@ -398,6 +608,7 @@ export function AdminVolunteersPage() {
                     <tr>
                       <th className="p-3.5 font-semibold">Volunteer</th>
                       <th className="p-3.5 font-semibold">Location &amp; Skills</th>
+                      {isAdmin && <th className="p-3.5 font-semibold">Role</th>}
                       <th className="p-3.5 font-semibold">Account Status</th>
                       <th className="p-3.5 font-semibold">Background Check</th>
                       {isAdmin && <th className="p-3.5 font-semibold">Actions</th>}
@@ -424,6 +635,29 @@ export function AdminVolunteersPage() {
                               {v.skills.join(", ") || "—"}
                             </div>
                           </td>
+                          {isAdmin && (
+                            <td className="w-40 p-3.5 align-top">
+                              <Select
+                                value={v.role}
+                                items={ROLE_OPTIONS}
+                                disabled={isRowBusy || v.id === user?.id}
+                                onValueChange={(value) => {
+                                  if (value !== null) updateRole(v.id, value, v.full_name);
+                                }}
+                              >
+                                <SelectTrigger aria-label={`Role for ${v.full_name}`}>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {ROLE_OPTIONS.map((opt) => (
+                                    <SelectItem key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </td>
+                          )}
                           <td className="p-3.5 align-top">
                             <StatusBadge value={v.status} />
                           </td>

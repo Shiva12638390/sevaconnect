@@ -26,6 +26,26 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
+async def _resolve_coordinator_oids(db: AsyncIOMotorDatabase, coordinator_ids: list[str]) -> list:
+    coord_oids = []
+    seen = set()
+    for cid_str in coordinator_ids:
+        cid = parse_oid(cid_str)
+        if not cid:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid coordinator ID: {cid_str}")
+        if cid in seen:
+            continue
+        coord_user = await db.users.find_one({"_id": cid, "role": {"$in": ["coordinator", "admin"]}})
+        if not coord_user:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Coordinator {cid_str} must exist with coordinator or admin role.",
+            )
+        seen.add(cid)
+        coord_oids.append(cid)
+    return coord_oids
+
+
 @router.get("")
 async def list_events(
     status_filter: str | None = Query(default=None, alias="status"),
@@ -214,18 +234,7 @@ async def create_event(
             )
         lat, lng = geo[0], geo[1]
 
-    coord_oids = []
-    for cid_str in payload.coordinator_ids:
-        cid = parse_oid(cid_str)
-        if not cid:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid coordinator ID: {cid_str}")
-        coord_user = await db.users.find_one({"_id": cid, "role": {"$in": ["coordinator", "admin"]}})
-        if not coord_user:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Coordinator {cid_str} must exist with coordinator or admin role.",
-            )
-        coord_oids.append(cid)
+    coord_oids = await _resolve_coordinator_oids(db, payload.coordinator_ids)
 
     now = utcnow()
     doc = {
@@ -312,13 +321,7 @@ async def update_event(
     if "coordinator_ids" in data:
         if current_user["role"] != "admin":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Admins can reassign coordinators.")
-        coord_oids = []
-        for cid_str in data["coordinator_ids"]:
-            cid = parse_oid(cid_str)
-            if not cid:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid coordinator ID: {cid_str}")
-            coord_oids.append(cid)
-        data["coordinator_ids"] = coord_oids
+        data["coordinator_ids"] = await _resolve_coordinator_oids(db, data["coordinator_ids"])
 
     if lat is not None and lng is not None:
         data["location"] = make_geojson_point(lat, lng)

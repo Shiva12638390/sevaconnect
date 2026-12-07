@@ -12,7 +12,10 @@ export function StatusBadge({ value }: { value: string }) {
     suspended: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
     flagged: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
     withdrawn: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
-    not_required: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+    not_required: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+    admin: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300",
+    coordinator: "bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300",
+    volunteer: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
   };
 
   const cls = styles[norm] || "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";

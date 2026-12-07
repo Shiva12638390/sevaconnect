@@ -383,6 +383,25 @@ class UserRoleUpdate(BaseModel):
     role: UserRole
 
 
+class CoordinatorProvisionRequest(BaseModel):
+    email: EmailStr
+    full_name: str = Field(default="", max_length=120)
+    city: str = Field(default="", max_length=80)
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, v: str) -> str:
+        cleaned = _clean_text(v)
+        if cleaned and len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters.")
+        return cleaned
+
+    @field_validator("city")
+    @classmethod
+    def check_city(cls, v: str) -> str:
+        return _validate_optional_text(v, "City", 2, 80, allow_empty=True) or ""
+
+
 # ---------------- Events & Shifts Schemas ----------------
 class EventCreate(BaseModel):
     title: str = Field(min_length=3, max_length=160)

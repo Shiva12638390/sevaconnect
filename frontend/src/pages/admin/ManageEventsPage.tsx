@@ -5,7 +5,7 @@ import { LocationPickerMap } from "../../components/map/LocationPickerMap";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { useAuth } from "../../contexts/AuthContext";
 import { validateEventForm, validateShiftForm } from "../../lib/validation";
-import { ApplicationItem, EventItem, ShiftItem, SuggestedVolunteer } from "../../types";
+import { ApplicationItem, EventItem, ShiftItem, SuggestedVolunteer, User } from "../../types";
 
 export function ManageEventsPage() {
   const { user } = useAuth();
@@ -16,6 +16,10 @@ export function ManageEventsPage() {
   const [apps, setApps] = useState<ApplicationItem[]>([]);
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
   const [suggestions, setSuggestions] = useState<SuggestedVolunteer[]>([]);
+  const [coordinators, setCoordinators] = useState<User[]>([]);
+  const [createCoordIds, setCreateCoordIds] = useState<string[]>([]);
+  const [editCoordIds, setEditCoordIds] = useState<string[]>([]);
+  const [savingCoords, setSavingCoords] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
 
   // Create Event Form
@@ -50,6 +54,53 @@ export function ManageEventsPage() {
     }
   };
 
+  const loadCoordinators = async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await apiFetch<{ items: User[] }>("/volunteers?role=coordinator&status=approved");
+      setCoordinators(res.items);
+    } catch {
+      // Ignore if non-admin or unavailable
+    }
+  };
+
+  const toggleCoordId = (list: string[], id: string): string[] =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+
+  const renderCoordinatorPicker = (
+    selectedIds: string[],
+    onToggle: (coordinatorId: string) => void
+  ) =>
+    coordinators.length === 0 ? (
+      <p className="text-xs text-slate-500">
+        No approved coordinators yet. Add one under Volunteers -&gt; Add Coordinator (Google Sign-In).
+      </p>
+    ) : (
+      <div className="flex flex-wrap gap-2">
+        {coordinators.map((c) => {
+          const active = selectedIds.includes(c.id);
+          return (
+            <label
+              key={c.id}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
+                active
+                  ? "border-teal-600 bg-teal-50 text-teal-900 dark:border-teal-400 dark:bg-teal-950/60 dark:text-teal-200"
+                  : "border-slate-200 dark:border-slate-700"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={active}
+                onChange={() => onToggle(c.id)}
+                className="accent-teal-600"
+              />
+              <span>{c.full_name} ({c.email})</span>
+            </label>
+          );
+        })}
+      </div>
+    );
+
   const loadEventDetails = async (evId: string) => {
     if (!evId) return;
     try {
@@ -74,11 +125,17 @@ export function ManageEventsPage() {
 
   useEffect(() => {
     loadEvents();
+    loadCoordinators();
   }, []);
 
   useEffect(() => {
     if (selectedId) loadEventDetails(selectedId);
   }, [selectedId]);
+
+  useEffect(() => {
+    const current = events.find((e) => e.id === selectedId);
+    setEditCoordIds(current?.coordinator_ids || []);
+  }, [selectedId, events]);
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,6 +170,7 @@ export function ManageEventsPage() {
           lng,
           volunteers_needed: Number(needed),
           required_skills: skillsText.split(",").map((s) => s.trim()).filter(Boolean),
+          coordinator_ids: createCoordIds,
           start_at: new Date(startAt).toISOString(),
           end_at: new Date(endAt).toISOString()
         })
@@ -120,6 +178,7 @@ export function ManageEventsPage() {
       setShowCreate(false);
       setTitle("");
       setDescription("");
+      setCreateCoordIds([]);
       setMsg(`Event created! Sent nearby alerts to ${created.nearby_alerts_sent ?? 0} volunteer(s).`);
       await loadEvents();
       setSelectedId(created.id);
@@ -173,6 +232,25 @@ export function ManageEventsPage() {
     }
   };
 
+  const handleSaveCoordinators = async () => {
+    if (!selectedId || !isAdmin) return;
+    setErr("");
+    setMsg("");
+    setSavingCoords(true);
+    try {
+      await apiFetch(`/events/${selectedId}`, {
+        method: "PUT",
+        body: JSON.stringify({ coordinator_ids: editCoordIds })
+      });
+      setMsg("Assigned coordinators updated.");
+      await loadEvents();
+    } catch (error) {
+      setErr(error instanceof ApiError ? error.message : "Failed to update coordinators.");
+    } finally {
+      setSavingCoords(false);
+    }
+  };
+
   const selectedEvent = events.find((e) => e.id === selectedId);
 
   return (
@@ -214,6 +292,14 @@ export function ManageEventsPage() {
             <input value={skillsText} onChange={(e) => setSkillsText(e.target.value)} placeholder="Required skills (comma-separated)" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
           </div>
           <textarea required value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Event description..." className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+          <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              Assign Coordinators (Optional)
+            </div>
+            {renderCoordinatorPicker(createCoordIds, (cid) =>
+              setCreateCoordIds((prev) => toggleCoordId(prev, cid))
+            )}
+          </div>
           <div className="text-xs text-slate-500">Pin Coordinates: {lat}, {lng}</div>
           <LocationPickerMap lat={lat} lng={lng} onChange={(la, ln) => { setLat(la); setLng(ln); }} />
           <div className="flex gap-2">
@@ -244,6 +330,32 @@ export function ManageEventsPage() {
       </div>
 
       {selectedEvent && (
+        <div className="space-y-6">
+          {isAdmin && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold">Assigned Coordinators for {selectedEvent.title}</h2>
+                  <p className="text-xs text-slate-500">
+                    Assigned coordinators can manage shifts, attendance, and applications for this event.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingCoords}
+                  onClick={handleSaveCoordinators}
+                  className="rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {savingCoords ? "Saving..." : "Save Coordinators"}
+                </button>
+              </div>
+              <div className="mt-3">
+                {renderCoordinatorPicker(editCoordIds, (cid) =>
+                  setEditCoordIds((prev) => toggleCoordId(prev, cid))
+                )}
+              </div>
+            </section>
+          )}
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Applications Review */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -323,6 +435,7 @@ export function ManageEventsPage() {
               ))}
             </div>
           </section>
+        </div>
         </div>
       )}
     </div>

@@ -268,3 +268,148 @@ async def test_create_admin_and_delete_demo_users_scripts(test_db):
     assert applied["deleted_users"] == len(SEEDED_DEMO_EMAILS)
     assert await test_db.users.find_one({"email": "founder@realngo.org"}) is not None
     assert await test_db.users.find_one({"email": "admin@sevaconnect.org"}) is None
+
+
+@pytest.mark.asyncio
+async def test_coordinator_google_provisioning_role_switcher_and_event_assignment(client, test_db, monkeypatch):
+    admin = await login_as(client, "admin@sevaconnect.org")
+    admin_hdrs = auth_headers(admin["access_token"])
+
+    existing_coord = await login_as(client, "coord.north@sevaconnect.org")
+    coord_hdrs = auth_headers(existing_coord["access_token"])
+
+    # Non-admin cannot provision coordinators or change user roles
+    forbidden_prov = await client.post(
+        "/api/volunteers/coordinators",
+        json={"email": "unauth.coord@gmail.com"},
+        headers=coord_hdrs,
+    )
+    assert forbidden_prov.status_code == 403
+
+    # Pre-provision two Google Sign-In coordinators (ensures sparse google_sub index allows multiple records)
+    c1 = await client.post(
+        "/api/volunteers/coordinators",
+        json={"email": "JackDawson80009@gmail.com", "full_name": "Jack Dawson", "city": "Bengaluru"},
+        headers=admin_hdrs,
+    )
+    assert c1.status_code == 201, c1.text
+    d1 = c1.json()
+    assert d1["action"] == "created"
+    assert d1["user"]["email"] == "jackdawson80009@gmail.com"
+    assert d1["user"]["role"] == "coordinator"
+    assert d1["user"]["status"] == "approved"
+    assert d1["user"]["background_check_status"] == "cleared"
+
+    doc1 = await test_db.users.find_one({"email": "jackdawson80009@gmail.com"})
+    assert doc1["password_hash"] is None
+    assert "google_sub" not in doc1
+
+    c2 = await client.post(
+        "/api/volunteers/coordinators",
+        json={"email": "second.coord@gmail.com"},
+        headers=admin_hdrs,
+    )
+    assert c2.status_code == 201, c2.text
+    assert c2.json()["user"]["role"] == "coordinator"
+
+    # When Google OAuth verifies that email, login matches pre-provisioned coordinator and links google_sub
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
+    get_settings.cache_clear()
+
+    def _fake_verify(token, req, audience):
+        assert token == "mock-google-id-token-123"
+        assert audience == "test-google-client-id"
+        return {
+            "sub": "google-sub-jack-9009",
+            "email": "jackdawson80009@gmail.com",
+            "email_verified": True,
+            "name": "Jack Dawson",
+        }
+
+    monkeypatch.setattr("app.routers.auth.google_id_token.verify_oauth2_token", _fake_verify)
+    g_login = await client.post("/api/auth/google", json={"id_token": "mock-google-id-token-123"})
+    assert g_login.status_code == 200, g_login.text
+    g_data = g_login.json()
+    assert g_data["user"]["role"] == "coordinator"
+    assert g_data["user"]["status"] == "approved"
+    linked_doc = await test_db.users.find_one({"email": "jackdawson80009@gmail.com"})
+    assert linked_doc["google_sub"] == "google-sub-jack-9009"
+
+    # Promote an existing volunteer via /coordinators and verify old refresh token is revoked
+    reg = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "promote.me@example.com",
+            "password": "StrongPass9!",
+            "full_name": "Promote Volunteer",
+            "phone": "+91 9876543211",
+            "city": "Pune",
+            "pincode": "411001",
+            "skills": ["logistics"],
+            "accepted_terms": True,
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    old_refresh = reg.json()["refresh_token"]
+    promoted = await client.post(
+        "/api/volunteers/coordinators",
+        json={"email": "promote.me@example.com"},
+        headers=admin_hdrs,
+    )
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["action"] == "updated"
+    assert promoted.json()["user"]["role"] == "coordinator"
+    assert promoted.json()["user"]["status"] == "approved"
+
+    ref_res = await client.post("/api/auth/refresh", json={"refresh_token": old_refresh})
+    assert ref_res.status_code == 401
+
+    # Admin can query ?role=all and ?role=coordinator; coordinators stay scoped to volunteers
+    all_res = await client.get("/api/volunteers?role=all", headers=admin_hdrs)
+    assert all_res.status_code == 200
+    roles_seen = {u["role"] for u in all_res.json()["items"]}
+    assert {"admin", "coordinator", "volunteer"}.issubset(roles_seen)
+
+    coord_only = await client.get("/api/volunteers?role=coordinator", headers=admin_hdrs)
+    assert coord_only.status_code == 200
+    assert {u["role"] for u in coord_only.json()["items"]} == {"coordinator"}
+
+    coord_all = await client.get("/api/volunteers?role=all", headers=coord_hdrs)
+    assert coord_all.status_code == 200
+    assert all(u["role"] == "volunteer" for u in coord_all.json()["items"])
+
+    # Role switcher: cannot demote self or sole admin; can switch promoted user back to volunteer
+    self_demote = await client.patch(
+        f"/api/volunteers/{admin['user']['id']}/role",
+        json={"role": "coordinator"},
+        headers=admin_hdrs,
+    )
+    assert self_demote.status_code == 409
+
+    promoted_id = promoted.json()["user"]["id"]
+    demote_back = await client.patch(
+        f"/api/volunteers/{promoted_id}/role",
+        json={"role": "volunteer"},
+        headers=admin_hdrs,
+    )
+    assert demote_back.status_code == 200
+    assert demote_back.json()["role"] == "volunteer"
+
+    # Admin can assign coordinator to event and cannot assign a plain volunteer
+    ev_list = await client.get("/api/events", headers=admin_hdrs)
+    ev_id = ev_list.json()["items"][0]["id"]
+    bad_assign = await client.put(
+        f"/api/events/{ev_id}",
+        json={"coordinator_ids": [promoted_id]},
+        headers=admin_hdrs,
+    )
+    assert bad_assign.status_code == 400
+
+    jack_id = c1.json()["user"]["id"]
+    good_assign = await client.put(
+        f"/api/events/{ev_id}",
+        json={"coordinator_ids": [jack_id]},
+        headers=admin_hdrs,
+    )
+    assert good_assign.status_code == 200
+    assert good_assign.json()["coordinator_ids"] == [jack_id]

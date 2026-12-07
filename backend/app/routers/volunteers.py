@@ -7,6 +7,7 @@ from app.config import get_settings
 from app.dependencies import get_coordinator_scoped_volunteer_ids, get_current_user, get_db, require_roles
 from app.models.schemas import (
     BackgroundCheckUpdate,
+    CoordinatorProvisionRequest,
     DeleteAccountRequest,
     QrPinUpdateRequest,
     UserRoleUpdate,
@@ -202,6 +203,18 @@ async def upload_id_document(
     }
 
 
+async def _ensure_other_active_admin_exists(
+    db: AsyncIOMotorDatabase,
+    target_oid,
+    detail: str,
+) -> None:
+    other_admins = await db.users.count_documents(
+        {"role": "admin", "status": "approved", "_id": {"$ne": target_oid}}
+    )
+    if other_admins == 0:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
 async def _perform_account_deletion(
     db: AsyncIOMotorDatabase,
     current_user: dict,
@@ -223,14 +236,11 @@ async def _perform_account_deletion(
             )
 
     if current_user.get("role") == "admin":
-        other_admins = await db.users.count_documents(
-            {"role": "admin", "status": "approved", "_id": {"$ne": current_user["_id"]}}
+        await _ensure_other_active_admin_exists(
+            db,
+            current_user["_id"],
+            "Assign at least one other active Admin before deleting the only Admin account.",
         )
-        if other_admins == 0:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Assign at least one other active Admin before deleting the only Admin account.",
-            )
 
     user_oid = current_user["_id"]
     now = utcnow()
@@ -416,7 +426,13 @@ async def list_volunteers(
         query["_id"] = {"$in": list(scoped_ids)}
         query["role"] = "volunteer"
     elif role:
-        query["role"] = role
+        role_norm = role.strip().lower()
+        if role_norm == "all":
+            pass
+        elif role_norm in ("volunteer", "coordinator", "admin"):
+            query["role"] = role_norm
+        else:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role filter.")
     else:
         query["role"] = "volunteer"
 
@@ -440,6 +456,140 @@ async def list_volunteers(
     include_doc_meta = current_user["role"] == "admin"
     items = [serialize_user(d, include_private_doc_meta=include_doc_meta) for d in docs]
     return {"items": items, "total": len(items)}
+
+
+@router.post("/coordinators")
+async def provision_google_coordinator(
+    payload: CoordinatorProvisionRequest,
+    request: Request,
+    response: Response,
+    admin_user: dict = Depends(require_roles("admin")),
+    db: AsyncIOMotorDatabase = Depends(get_db),
+):
+    email_norm = str(payload.email).lower().strip()
+    now = utcnow()
+    existing = await db.users.find_one({"email": email_norm})
+    ip = get_client_ip(request)
+
+    if existing:
+        if existing.get("role") == "admin":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email belongs to an Administrator. Use the Role selector if you intend to change another Admin's role.",
+            )
+        if existing.get("status") == "suspended":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Account is suspended. Unsuspend or approve it before promoting to Coordinator.",
+            )
+
+        updates: dict = {
+            "role": "coordinator",
+            "status": "approved",
+            "background_check_status": (
+                "cleared"
+                if existing.get("background_check_status") in (None, "not_required", "pending", "in_progress")
+                else existing.get("background_check_status")
+            ),
+            "updated_at": now,
+        }
+        if payload.full_name:
+            updates["full_name"] = payload.full_name
+        if payload.city:
+            updates["city"] = payload.city
+
+        await db.users.update_one({"_id": existing["_id"]}, {"$set": updates})
+        await db.refresh_tokens.update_many({"user_id": existing["_id"]}, {"$set": {"revoked": True}})
+        updated = await db.users.find_one({"_id": existing["_id"]})
+        await create_notification(
+            db,
+            existing["_id"],
+            notif_type="account_role",
+            title="Coordinator access granted",
+            body="An Administrator updated your SevaConnect account to Coordinator. Sign in with Google to open your Coordinator workspace.",
+            link="/coordinator",
+        )
+        await dispatch_email(
+            db,
+            recipient=email_norm,
+            subject="SevaConnect Coordinator Access Enabled",
+            body="Your SevaConnect account now has Coordinator access. Visit the Sign In page and click Continue with Google.",
+        )
+        await log_audit(
+            db,
+            actor_id=oid_str(admin_user["_id"]),
+            actor_role="admin",
+            action="coordinator_provisioned",
+            resource_type="user",
+            resource_id=oid_str(existing["_id"]),
+            details={"mode": "promoted", "old_role": existing.get("role"), "email": email_norm},
+            ip_address=ip,
+        )
+        response.status_code = status.HTTP_200_OK
+        return {"action": "updated", "user": serialize_user(updated)}
+
+    derived_name = (
+        payload.full_name
+        or email_norm.split("@")[0].replace(".", " ").replace("_", " ").strip().title()
+        or "Event Coordinator"
+    )
+    if len(derived_name) < 2:
+        derived_name = "Event Coordinator"
+
+    # Omit google_sub so MongoDB's sparse unique index permits multiple pre-provisioned Google accounts.
+    doc = {
+        "email": email_norm,
+        "password_hash": None,
+        "role": "coordinator",
+        "status": "approved",
+        "background_check_status": "cleared",
+        "background_check_notes": "Pre-approved for Google Sign-In by Admin",
+        "full_name": derived_name,
+        "phone": "",
+        "bio": "",
+        "skills": [],
+        "languages": ["en"],
+        "availability": {"days": [], "slots": []},
+        "emergency_contact": {"name": "", "relation": "", "phone": ""},
+        "address": "",
+        "city": payload.city,
+        "pincode": "",
+        "alert_radius_km": 25,
+        "notification_prefs": {"email": True, "sms": False, "push": True, "nearby_alerts": True},
+        "preferred_language": "en",
+        "accepted_terms": True,
+        "terms_accepted_at": now,
+        "qr_version": 1,
+        "qr_grace_version": None,
+        "qr_grace_until": None,
+        "qr_rotated_at": now,
+        "qr_pin_hash": None,
+        "total_verified_hours": 0.0,
+        "events_completed": 0,
+        "badges": [],
+        "created_at": now,
+        "updated_at": now,
+    }
+    res = await db.users.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    await dispatch_email(
+        db,
+        recipient=email_norm,
+        subject="Invited as SevaConnect Event Coordinator",
+        body="You have been pre-approved as a SevaConnect Event Coordinator. Open SevaConnect and click Continue with Google using this email.",
+    )
+    await log_audit(
+        db,
+        actor_id=oid_str(admin_user["_id"]),
+        actor_role="admin",
+        action="coordinator_provisioned",
+        resource_type="user",
+        resource_id=oid_str(doc["_id"]),
+        details={"mode": "created", "email": email_norm},
+        ip_address=ip,
+    )
+    response.status_code = status.HTTP_201_CREATED
+    return {"action": "created", "user": serialize_user(doc)}
 
 
 @router.get("/{user_id}")
@@ -579,12 +729,29 @@ async def update_user_role(
     if not target_oid:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    res = await db.users.update_one(
-        {"_id": target_oid},
-        {"$set": {"role": payload.role, "updated_at": utcnow()}},
-    )
-    if res.matched_count == 0:
+    target = await db.users.find_one({"_id": target_oid})
+    if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    old_role = target.get("role")
+    if old_role == "admin" and payload.role != "admin":
+        if target_oid == admin_user["_id"]:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You cannot remove your own Administrator role.",
+            )
+        await _ensure_other_active_admin_exists(
+            db,
+            target_oid,
+            "Assign at least one other active Admin before changing the sole Admin's role.",
+        )
+
+    if old_role != payload.role:
+        await db.users.update_one(
+            {"_id": target_oid},
+            {"$set": {"role": payload.role, "updated_at": utcnow()}},
+        )
+        await db.refresh_tokens.update_many({"user_id": target_oid}, {"$set": {"revoked": True}})
 
     updated = await db.users.find_one({"_id": target_oid})
     await log_audit(
@@ -594,7 +761,7 @@ async def update_user_role(
         action="user_role_changed",
         resource_type="user",
         resource_id=user_id,
-        details={"role": payload.role},
+        details={"old_role": old_role, "role": payload.role},
         ip_address=get_client_ip(request),
     )
     return serialize_user(updated)
