@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Sparkles } from "lucide-react";
+import { ClipboardCheck, Plus, QrCode, Sparkles } from "lucide-react";
+import { Link } from "react-router-dom";
 import { apiFetch, ApiError } from "../../api/client";
 import { LocationPickerMap } from "../../components/map/LocationPickerMap";
 import { StatusBadge } from "../../components/shared/StatusBadge";
@@ -262,14 +263,28 @@ export function ManageEventsPage() {
             Manage shifts, review volunteer applications atomically, and inspect auto-suggested volunteer matches.
           </p>
         </div>
-        {isAdmin && (
-          <button
-            onClick={() => setShowCreate((s) => !s)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/attendance"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <Plus className="h-4 w-4" /> Create Event
-          </button>
-        )}
+            <ClipboardCheck className="h-4 w-4 text-teal-600" /> Take Attendance
+          </Link>
+          <Link
+            to="/scanner"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <QrCode className="h-4 w-4 text-teal-600" /> QR Scanner
+          </Link>
+          {isAdmin && (
+            <button
+              onClick={() => setShowCreate((s) => !s)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+            >
+              <Plus className="h-4 w-4" /> Create Event
+            </button>
+          )}
+        </div>
       </div>
 
       {msg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</div>}

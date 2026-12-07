@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens, subscribeSlowServer } from "../api/client";
+import { ApiError, apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens, subscribeSlowServer } from "../api/client";
 import { clearOfflineQr } from "../lib/offlineDb";
 import { User } from "../types";
 
@@ -37,9 +37,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await apiFetch<User>("/auth/me");
       setUser(me);
       return me;
-    } catch {
-      clearStoredTokens();
-      setUser(null);
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        clearStoredTokens();
+        setUser(null);
+      }
       return null;
     } finally {
       setLoading(false);

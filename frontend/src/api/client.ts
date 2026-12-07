@@ -92,7 +92,9 @@ async function refreshAccessToken(): Promise<string | null> {
       body: JSON.stringify({ refresh_token: refreshToken })
     });
     if (!res.ok) {
-      clearStoredTokens();
+      if (res.status === 401 || res.status === 403) {
+        clearStoredTokens();
+      }
       return null;
     }
     const data = await res.json();

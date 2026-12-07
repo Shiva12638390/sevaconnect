@@ -413,3 +413,107 @@ async def test_coordinator_google_provisioning_role_switcher_and_event_assignmen
     )
     assert good_assign.status_code == 200
     assert good_assign.json()["coordinator_ids"] == [jack_id]
+
+
+@pytest.mark.asyncio
+async def test_coordinator_roll_call_and_manual_attendance_scoping(client, test_db):
+    admin = await login_as(client, "admin@sevaconnect.org")
+    coord_north = await login_as(client, "coord.north@sevaconnect.org")
+    coord_west = await login_as(client, "coord.west@sevaconnect.org")
+    priya = await login_as(client, "priya.sharma@example.org")
+    rohan = await login_as(client, "rohan.gupta@example.org")
+
+    now = datetime.now(timezone.utc)
+    delhi_ev = (
+        await client.post(
+            "/api/events",
+            json={
+                "title": "Yamuna Cleanliness Drive",
+                "description": "Coordinator roll-call attendance test mission.",
+                "cause": "Environment",
+                "start_at": (now - timedelta(hours=2)).isoformat(),
+                "end_at": (now + timedelta(hours=2)).isoformat(),
+                "address": "ITO Ghat",
+                "city": "New Delhi",
+                "volunteers_needed": 10,
+                "coordinator_ids": [coord_north["user"]["id"]],
+            },
+            headers=auth_headers(admin["access_token"]),
+        )
+    ).json()
+
+    # Unassigned coordinator is strictly blocked (403) from marking attendance on Delhi event
+    denied = await client.post(
+        "/api/attendance/staff-mark",
+        json={"event_id": delhi_ev["id"], "volunteer_id": priya["user"]["id"], "action": "checkin"},
+        headers=auth_headers(coord_west["access_token"]),
+    )
+    assert denied.status_code == 403
+
+    # Assigned coordinator checks Priya in via roll call, duplicates rejected (409), then checks out
+    ci = await client.post(
+        "/api/attendance/staff-mark",
+        json={"event_id": delhi_ev["id"], "volunteer_id": priya["user"]["id"], "action": "checkin"},
+        headers=auth_headers(coord_north["access_token"]),
+    )
+    assert ci.status_code == 201, ci.text
+    assert ci.json()["action"] == "checkin"
+
+    dup_ci = await client.post(
+        "/api/attendance/staff-mark",
+        json={"event_id": delhi_ev["id"], "volunteer_id": priya["user"]["id"], "action": "checkin"},
+        headers=auth_headers(coord_north["access_token"]),
+    )
+    assert dup_ci.status_code == 409
+
+    co = await client.post(
+        "/api/attendance/staff-mark",
+        json={
+            "event_id": delhi_ev["id"],
+            "volunteer_id": priya["user"]["id"],
+            "action": "checkout",
+            "auto_approve": True,
+        },
+        headers=auth_headers(coord_north["access_token"]),
+    )
+    assert co.status_code == 200, co.text
+    assert co.json()["attendance"]["approval_status"] == "approved"
+    assert co.json()["attendance"]["duration_hours"] >= 0.05
+
+    # Assigned coordinator marks Rohan present directly (logs completed + approved roll-call session)
+    pres = await client.post(
+        "/api/attendance/staff-mark",
+        json={
+            "event_id": delhi_ev["id"],
+            "volunteer_id": rohan["user"]["id"],
+            "action": "present",
+            "hours": 3.5,
+            "auto_approve": True,
+        },
+        headers=auth_headers(coord_north["access_token"]),
+    )
+    assert pres.status_code == 201, pres.text
+    assert pres.json()["attendance"]["approval_status"] == "approved"
+    assert pres.json()["attendance"]["duration_hours"] == 3.5
+
+    # Assigned coordinator submits auto-approved manual entry for Rohan
+    manual_staff = await client.post(
+        "/api/attendance/manual",
+        json={
+            "event_id": delhi_ev["id"],
+            "volunteer_id": rohan["user"]["id"],
+            "check_in_at": (now - timedelta(hours=3)).isoformat(),
+            "check_out_at": (now - timedelta(hours=1)).isoformat(),
+            "notes": "Coordinator verified morning setup",
+            "auto_approve": True,
+        },
+        headers=auth_headers(coord_north["access_token"]),
+    )
+    assert manual_staff.status_code == 201, manual_staff.text
+    assert manual_staff.json()["approval_status"] == "approved"
+    assert manual_staff.json()["duration_hours"] == 2.0
+
+    # Volunteer profile verified hours include newly approved sessions
+    rohan_me = await client.get("/api/volunteers/me", headers=auth_headers(rohan["access_token"]))
+    assert rohan_me.status_code == 200
+    assert rohan_me.json()["total_verified_hours"] >= 5.5

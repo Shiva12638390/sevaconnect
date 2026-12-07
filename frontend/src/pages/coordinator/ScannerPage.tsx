@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, QrCode, RefreshCw, UploadCloud } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertCircle, CheckCircle2, ClipboardCheck, QrCode, RefreshCw, UploadCloud } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { StatusBadge } from "../../components/shared/StatusBadge";
@@ -36,6 +37,7 @@ export function ScannerPage() {
   const { user } = useAuth();
   const { t } = useTranslation();
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState(true);
   const [selectedEventId, setSelectedEventId] = useState("");
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
   const [selectedShiftId, setSelectedShiftId] = useState("");
@@ -48,13 +50,23 @@ export function ScannerPage() {
   const [queued, setQueued] = useState<PendingOfflineScan[]>([]);
 
   const loadBase = async () => {
-    const query = user?.role === "admin" ? "/events" : "/events?assigned_only=true";
-    const evRes = await apiFetch<{ items: EventItem[] }>(query);
-    setEvents(evRes.items);
-    if (!selectedEventId && evRes.items.length > 0) {
-      setSelectedEventId(evRes.items[0].id);
+    setLoadingEvents(true);
+    setScanErr("");
+    try {
+      const query = user?.role === "admin" ? "/events" : "/events?assigned_only=true";
+      const evRes = await apiFetch<{ items: EventItem[] }>(query);
+      setEvents(evRes.items);
+      if (evRes.items.length > 0) {
+        setSelectedEventId((prev) => (prev && evRes.items.some((e) => e.id === prev) ? prev : evRes.items[0].id));
+      } else {
+        setSelectedEventId("");
+      }
+      setQueued(await getQueuedScans());
+    } catch (error) {
+      setScanErr(error instanceof ApiError ? error.message : "Failed to load events for scanner.");
+    } finally {
+      setLoadingEvents(false);
     }
-    setQueued(await getQueuedScans());
   };
 
   const loadEventContext = async (evId: string) => {
@@ -68,21 +80,24 @@ export function ScannerPage() {
       setShifts(shRes.items);
       setEventQr(qrRes);
       setScanLogs(logsRes.items);
-    } catch {
-      // Ignore transient errors
+    } catch (error) {
+      setScanErr(error instanceof ApiError ? error.message : "Unable to load event QR and scan history.");
     }
   };
 
   useEffect(() => {
-    loadBase();
-  }, []);
+    if (user) loadBase();
+  }, [user?.role]);
 
   useEffect(() => {
     if (selectedEventId) loadEventContext(selectedEventId);
   }, [selectedEventId]);
 
   const handleVolunteerScan = async (qrToken: string) => {
-    if (!selectedEventId) return;
+    if (!selectedEventId) {
+      setScanErr("Select an assigned event before scanning volunteer QR passes.");
+      return;
+    }
     setScanResult("");
     setScanErr("");
 
@@ -159,15 +174,42 @@ export function ScannerPage() {
             {t("pages.scannerSubtitle")}
           </p>
         </div>
-        {queued.length > 0 && (
-          <button
-            onClick={handleSyncQueued}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/attendance"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <UploadCloud className="h-4 w-4" /> Sync {queued.length} Queued Offline Scan(s)
-          </button>
-        )}
+            <ClipboardCheck className="h-4 w-4 text-teal-600" />
+            Roll-Call &amp; Manual Attendance
+          </Link>
+          {queued.length > 0 && (
+            <button
+              onClick={handleSyncQueued}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white"
+            >
+              <UploadCloud className="h-4 w-4" /> Sync {queued.length} Queued Offline Scan(s)
+            </button>
+          )}
+        </div>
       </div>
+
+      {!loadingEvents && events.length === 0 && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="space-y-1">
+            <p className="font-semibold">
+              {user?.role === "coordinator"
+                ? "No events are assigned to your Coordinator account yet."
+                : "No events found yet."}
+            </p>
+            <p>
+              {user?.role === "coordinator"
+                ? "Ask an Administrator to add you under Admin -> Manage Events -> Assigned Coordinators before scanning attendance."
+                : "Create an event under Manage Events first to take attendance."}
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-3">
         <select

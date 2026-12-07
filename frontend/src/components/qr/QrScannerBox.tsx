@@ -60,11 +60,16 @@ export function QrScannerBox({ onScan, title = "Scan QR Code" }: QrScannerBoxPro
     }
   };
 
-  const handleFileUpload = async (file: File | undefined) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setScanError("");
     setLoadingScanner(true);
     try {
+      if (cameraActive) {
+        await stopCamera();
+      }
       const { Html5Qrcode } = await import("html5-qrcode");
       const instance = new Html5Qrcode(regionId);
       const decoded = await instance.scanFile(file, true);
@@ -106,7 +111,7 @@ export function QrScannerBox({ onScan, title = "Scan QR Code" }: QrScannerBoxPro
               type="file"
               accept="image/*"
               className="hidden"
-              onChange={(e) => handleFileUpload(e.target.files?.[0])}
+              onChange={handleFileUpload}
             />
           </label>
         </div>

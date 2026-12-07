@@ -691,6 +691,7 @@ class ManualAttendanceRequest(BaseModel):
     check_in_at: datetime
     check_out_at: datetime
     notes: str = Field(default="", max_length=500)
+    auto_approve: bool = False
 
     @field_validator("notes")
     @classmethod
@@ -705,6 +706,21 @@ class ManualAttendanceRequest(BaseModel):
         if delta > 48 * 3600:
             raise ValueError("Attendance shift duration cannot exceed 48 hours.")
         return self
+
+
+class StaffAttendanceActionRequest(BaseModel):
+    event_id: str
+    volunteer_id: str
+    shift_id: str | None = None
+    action: Literal["checkin", "checkout", "present"] = "checkin"
+    hours: float | None = Field(default=None, gt=0.0, le=48.0)
+    notes: str = Field(default="", max_length=500)
+    auto_approve: bool = True
+
+    @field_validator("notes")
+    @classmethod
+    def clean_notes(cls, v: str) -> str:
+        return _clean_text(v)
 
 
 class AttendanceApprovalRequest(BaseModel):
