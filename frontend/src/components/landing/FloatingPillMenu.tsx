@@ -68,7 +68,7 @@ export function FloatingPillMenu() {
 
         <Link
           to="/register"
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-ember-500 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-ember-600 active:scale-[0.97]"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.97]"
         >
           <span>Apply</span>
           <ArrowUpRight className="h-3.5 w-3.5" />

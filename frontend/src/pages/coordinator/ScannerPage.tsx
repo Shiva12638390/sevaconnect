@@ -3,8 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { AlertCircle, CheckCircle2, ClipboardCheck, QrCode, RefreshCw, UploadCloud } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
+import { AnimatedCard, PageTransition } from "../../components/motion/MotionPrimitives";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
+import { EmptyState } from "../../components/shared/EmptyState";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianTimeRange } from "../../lib/formatters";
 import {
@@ -166,7 +169,8 @@ export function ScannerPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <PageTransition>
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">{t("pages.scannerTitle")}</h1>
@@ -184,10 +188,11 @@ export function ScannerPage() {
           </Link>
           {queued.length > 0 && (
             <button
+              type="button"
               onClick={handleSyncQueued}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-800 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-900"
             >
-              <UploadCloud className="h-4 w-4" /> Sync {queued.length} Queued Offline Scan(s)
+              <UploadCloud className="h-4 w-4" /> Sync {queued.length} Queued Offline {queued.length === 1 ? "Scan" : "Scans"}
             </button>
           )}
         </div>
@@ -258,14 +263,29 @@ export function ScannerPage() {
         </div>
       )}
 
+      {loadingEvents ? (
+        <div className="space-y-4">
+          <Skeleton className="h-16 w-full rounded-2xl" />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Skeleton className="h-72 w-full rounded-2xl" />
+            <Skeleton className="h-72 w-full rounded-2xl" />
+          </div>
+        </div>
+      ) : (
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <AnimatedCard className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <h2 className="text-base font-bold">Scan Volunteer ID QR</h2>
           <QrScannerBox title="Camera / QR Image Scanner" onScan={handleVolunteerScan} />
 
           <h3 className="pt-2 text-sm font-bold">Recent Scan Audit Ledger</h3>
           <div className="max-h-56 space-y-2 overflow-y-auto">
-            {scanLogs.map((log) => (
+            {scanLogs.length === 0 ? (
+              <EmptyState
+                title="No scans recorded yet"
+                description="Volunteer check-in and check-out QR scans will appear in this audit ledger."
+                className="py-6"
+              />
+            ) : scanLogs.map((log) => (
               <div key={log.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-800">
                 <div>
                   <div className="font-semibold capitalize">{log.scan_type.replace(/_/g, " ")}</div>
@@ -275,15 +295,16 @@ export function ScannerPage() {
               </div>
             ))}
           </div>
-        </div>
+        </AnimatedCard>
 
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <AnimatedCard delay={0.05} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-base font-bold">
               <QrCode className="h-4 w-4 text-teal-600" />
               Event Self-Check-In QR Poster
             </h2>
             <button
+              type="button"
               onClick={handleRotateEventQr}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700"
             >
@@ -298,15 +319,18 @@ export function ScannerPage() {
                 QR v{eventQr.qr_version} • Valid window: {formatIndianTimeRange(eventQr.valid_from, eventQr.valid_until)}
               </div>
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="no-print mt-4 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white"
+                className="no-print mt-4 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 Print Event Check-In Poster
               </button>
             </div>
           )}
-        </div>
+        </AnimatedCard>
       </div>
+      )}
     </div>
+    </PageTransition>
   );
 }

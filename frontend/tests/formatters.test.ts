@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  formatCountLabel,
   formatDistanceKm,
   formatIndianDate,
   formatIndianDateTime,
   formatIndianNumber,
   formatIndianTime,
   formatIndianTimeRange,
-  formatIndianWeekdayDate
+  formatIndianWeekdayDate,
+  pluralize
 } from "../src/lib/formatters.ts";
 
 test("formats valid UTC ISO timestamps in Asia/Kolkata en-IN format", () => {
@@ -43,4 +45,9 @@ test("formats numbers with Indian digit grouping and distances", () => {
   assert.equal(formatDistanceKm(0.45), "450 m");
   assert.equal(formatDistanceKm(3.42), "3.4 km");
   assert.equal(formatDistanceKm(null), "—");
+  assert.equal(pluralize(1, "event"), "event");
+  assert.equal(pluralize(0, "event"), "events");
+  assert.equal(pluralize(2, "event"), "events");
+  assert.equal(formatCountLabel(1, "event completed", "events completed"), "1 event completed");
+  assert.equal(formatCountLabel(5, "event completed", "events completed"), "5 events completed");
 });

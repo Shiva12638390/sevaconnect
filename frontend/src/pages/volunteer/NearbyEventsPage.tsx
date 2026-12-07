@@ -21,7 +21,7 @@ import {
 } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatDistanceKm, formatIndianDate, formatIndianNumber } from "../../lib/formatters";
+import { formatDistanceKm, formatIndianDate, formatIndianNumber, pluralize } from "../../lib/formatters";
 import {
   buildInitialSearchLocation,
   resolveManualLocation,
@@ -396,7 +396,8 @@ export function NearbyEventsPage() {
                               <div className="flex items-center gap-1 font-medium text-slate-800 dark:text-slate-100">
                                 <Users className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
                                 <span>
-                                  <strong>{formatIndianNumber(ev.open_spots)}</strong> {t("nearby.spotsLeft")}
+                                  <strong>{formatIndianNumber(ev.open_spots)}</strong>{" "}
+                                  {ev.open_spots === 1 ? pluralize(ev.open_spots, "spot") + " left" : t("nearby.spotsLeft")}
                                 </span>
                               </div>
                               <div className="flex items-center gap-1">

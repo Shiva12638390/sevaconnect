@@ -18,8 +18,10 @@ import {
   SelectValue
 } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
-import { formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
+import { formatCountLabel, formatIndianDateTime, formatIndianNumber, pluralize } from "../../lib/formatters";
 import { EventItem } from "../../types";
+
+const PAGE_SIZE = 12;
 
 const CAUSE_ITEMS = [
   { value: "", label: "All Causes" },
@@ -36,6 +38,7 @@ export function EventsPage() {
   const [q, setQ] = useState("");
   const [cause, setCause] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -52,6 +55,7 @@ export function EventsPage() {
       if (activeOpenOnly) params.set("open_spots_only", "true");
       const res = await apiFetch<{ items: EventItem[] }>(`/events?${params.toString()}`);
       setEvents(res.items);
+      setPage(1);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to load events right now.");
     } finally {
@@ -184,81 +188,127 @@ export function EventsPage() {
             }
           />
         ) : (
-          <StaggerList className="grid min-w-0 gap-4 md:grid-cols-2">
-            {events.map((ev) => {
-              const locationText = `${ev.address}, ${ev.city}`;
-              return (
-                <StaggerItem key={ev.id} className="min-w-0">
-                  <Card className="flex h-full min-w-0 flex-col justify-between overflow-hidden transition-shadow hover:shadow-md">
-                    <CardContent className="flex h-full min-w-0 flex-col justify-between p-5">
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                          <CauseBadge cause={ev.cause} size="sm" />
-                          <StatusBadge value={ev.status} />
-                        </div>
-
-                        <h2
-                          title={ev.title}
-                          className="mt-3 min-w-0 text-base font-bold text-slate-900 line-clamp-2 [overflow-wrap:anywhere] dark:text-slate-100"
-                        >
-                          {ev.title}
-                        </h2>
-
-                        <div
-                          title={locationText}
-                          className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400"
-                        >
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                          <span className="truncate">{locationText}</span>
-                        </div>
-
-                        <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
-                          {ev.description}
-                        </p>
-
-                        {ev.required_skills.length > 0 && (
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            {ev.required_skills.map((s) => (
-                              <span
-                                key={s}
-                                className="max-w-full truncate rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                              >
-                                {s.replace(/_/g, " ")}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="mt-4 pt-2">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
-                          <div className="min-w-0 flex-1 space-y-1 text-slate-600 dark:text-slate-300">
-                            <div className="flex items-center gap-1.5 [overflow-wrap:anywhere]">
-                              <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                              <span>{formatIndianDateTime(ev.start_at)}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
-                              <Users className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                              <span>
-                                {formatIndianNumber(ev.open_spots)}/{formatIndianNumber(ev.volunteers_needed)} open
-                              </span>
-                            </div>
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                Showing <strong className="text-foreground">{formatCountLabel(events.length, "opportunity", "opportunities")}</strong>
+              </span>
+              {events.length > PAGE_SIZE && (
+                <span>
+                  Page {page} of {Math.ceil(events.length / PAGE_SIZE)}
+                </span>
+              )}
+            </div>
+            <StaggerList
+              className={`grid min-w-0 gap-4 ${
+                events.length === 1
+                  ? "max-w-2xl grid-cols-1"
+                  : events.length === 2
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3"
+              }`}
+            >
+              {events.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((ev) => {
+                const locationText = `${ev.address}, ${ev.city}`;
+                return (
+                  <StaggerItem key={ev.id} className="min-w-0">
+                    <Card className="flex h-full min-w-0 flex-col justify-between overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 hover:shadow-md">
+                      <CardContent className="flex h-full min-w-0 flex-col justify-between p-5">
+                        <div className="min-w-0">
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                            <CauseBadge cause={ev.cause} size="sm" />
+                            <StatusBadge value={ev.status} />
                           </div>
 
-                          <Link
-                            to={`/events/${ev.id}`}
-                            className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
+                          <h2
+                            title={ev.title}
+                            className="mt-3 min-w-0 text-base font-bold text-slate-900 line-clamp-2 [overflow-wrap:anywhere] dark:text-slate-100"
                           >
-                            Details &amp; Shifts
-                          </Link>
+                            {ev.title}
+                          </h2>
+
+                          <div
+                            title={locationText}
+                            className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
+                          >
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+                            <span className="truncate">{locationText}</span>
+                          </div>
+
+                          <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">
+                            {ev.description}
+                          </p>
+
+                          {ev.required_skills.length > 0 && (
+                            <div className="mt-3 flex flex-wrap gap-1.5">
+                              {ev.required_skills.map((s) => (
+                                <span
+                                  key={s}
+                                  className="max-w-full truncate rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                >
+                                  {s.replace(/_/g, " ")}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </StaggerItem>
-              );
-            })}
-          </StaggerList>
+
+                        <div className="mt-4 pt-2">
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
+                            <div className="min-w-0 flex-1 space-y-1 text-slate-600 dark:text-slate-300">
+                              <div className="flex items-center gap-1.5 [overflow-wrap:anywhere]">
+                                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                                <span>{formatIndianDateTime(ev.start_at)}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                                <Users className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+                                <span>
+                                  {formatIndianNumber(ev.open_spots)}/{formatIndianNumber(ev.volunteers_needed)}{" "}
+                                  {pluralize(ev.volunteers_needed, "spot")} open
+                                </span>
+                              </div>
+                            </div>
+
+                            <Link
+                              to={`/events/${ev.id}`}
+                              className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
+                            >
+                              Details &amp; Shifts
+                            </Link>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </StaggerItem>
+                );
+              })}
+            </StaggerList>
+            {events.length > PAGE_SIZE && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </Button>
+                <span className="px-2 font-mono text-xs text-muted-foreground">
+                  {page} / {Math.ceil(events.length / PAGE_SIZE)}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= Math.ceil(events.length / PAGE_SIZE)}
+                  onClick={() => setPage((p) => Math.min(Math.ceil(events.length / PAGE_SIZE), p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </PageTransition>

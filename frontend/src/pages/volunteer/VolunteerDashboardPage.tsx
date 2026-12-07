@@ -18,7 +18,7 @@ import { StatusBadge } from "../../components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatDistanceKm, formatIndianDate, formatIndianDateTime } from "../../lib/formatters";
+import { formatCountLabel, formatDistanceKm, formatIndianDate, formatIndianDateTime, pluralize } from "../../lib/formatters";
 import { subscribeToNearbyPush } from "../../lib/push";
 import { ApplicationItem, EventItem, ShiftItem } from "../../types";
 
@@ -132,7 +132,7 @@ export function VolunteerDashboardPage() {
             value={user?.total_verified_hours ?? 0}
             decimals={1}
             suffix=" hrs"
-            hint={`${user?.events_completed ?? 0} events completed`}
+            hint={formatCountLabel(user?.events_completed ?? 0, "event completed", "events completed")}
             icon={<Clock className="h-4 w-4 text-primary" aria-hidden="true" />}
             tone="teal"
           />
@@ -220,7 +220,7 @@ export function VolunteerDashboardPage() {
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
                         <span className="min-w-0 flex-1 text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">
-                          <strong className="text-foreground">{ev.open_spots}</strong> spots left
+                          <strong className="text-foreground">{ev.open_spots}</strong> {pluralize(ev.open_spots, "spot")} left
                         </span>
                         <div className="flex shrink-0 flex-wrap gap-2">
                           {ev.lat !== null && ev.lng !== null && (

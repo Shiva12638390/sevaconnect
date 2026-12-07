@@ -91,3 +91,11 @@ export function formatDistanceKm(km: number | null | undefined): string {
   }
   return `${km.toFixed(1)} km`;
 }
+
+export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return count === 1 ? singular : plural;
+}
+
+export function formatCountLabel(count: number, singular: string, plural = `${singular}s`): string {
+  return `${formatIndianNumber(count)} ${pluralize(count, singular, plural)}`;
+}

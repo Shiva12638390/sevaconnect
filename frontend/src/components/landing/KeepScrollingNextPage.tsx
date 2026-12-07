@@ -169,7 +169,7 @@ export function KeepScrollingNextPage({
           <button
             type="button"
             onClick={() => navigate(nextPath)}
-            className="btn-tactile inline-flex items-center gap-2 rounded-full bg-ember-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-ember-500/20 hover:bg-ember-600"
+            className="btn-tactile inline-flex items-center gap-2 rounded-full bg-teal-700 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-teal-900/30 hover:bg-teal-800"
           >
             <span>Open Nearby Map Now</span>
             <ArrowRight className="h-4 w-4" />

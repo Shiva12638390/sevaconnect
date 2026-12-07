@@ -101,13 +101,18 @@ export default {
           "15%, 35%": { transform: "translateZ(0) rotate(90deg)" },
           "65%, 85%": { transform: "translateZ(0) rotate(270deg)" },
           "100%": { transform: "translateZ(0) rotate(360deg)" }
+        },
+        shimmer: {
+          "0%": { transform: "translateX(-100%)" },
+          "100%": { transform: "translateX(100%)" }
         }
       },
       animation: {
         marquee: "marquee var(--duration, 36s) linear infinite",
         "marquee-vertical": "marquee-vertical var(--duration, 36s) linear infinite",
         "shimmer-slide": "shimmer-slide var(--speed) ease-in-out infinite alternate",
-        "spin-around": "spin-around calc(var(--speed) * 2) infinite linear"
+        "spin-around": "spin-around calc(var(--speed) * 2) infinite linear",
+        shimmer: "shimmer 1.6s ease-in-out infinite"
       }
     }
   },

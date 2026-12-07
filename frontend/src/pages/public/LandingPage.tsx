@@ -778,7 +778,7 @@ function LandingPageContent() {
 
                 <Link
                   to="/login"
-                  className="btn-tactile inline-flex h-12 items-center px-3 text-sm font-semibold text-foreground/80 underline-offset-4 hover:text-ember-600 hover:underline dark:hover:text-ember-400"
+                  className="btn-tactile inline-flex h-12 items-center rounded-full bg-teal-700 px-6 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800"
                 >
                   Member Sign In
                 </Link>
@@ -1035,7 +1035,7 @@ function LandingPageContent() {
 
                         <Link
                           to={showcaseIsFallback ? "/nearby" : `/events/${ev.id}`}
-                          className="btn-tactile inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-ember-500 px-6 text-xs font-bold text-white shadow-lg hover:bg-ember-600"
+                          className="btn-tactile inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-700 px-6 text-xs font-bold text-white shadow-lg hover:bg-teal-800"
                         >
                           <span>{showcaseIsFallback ? "Explore Nearby Map" : "View Shifts & Apply"}</span>
                           <ArrowRight className="h-3.5 w-3.5" />

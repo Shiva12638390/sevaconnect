@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   return (
-    <div className="min-h-screen w-full overflow-x-clip bg-background text-foreground pb-20 md:pb-0">
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-background text-foreground pb-20 md:pb-0">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-primary-foreground focus:shadow-lg"
@@ -221,21 +221,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {!user && (
             <nav aria-label="Public navigation" className="hidden md:flex items-center gap-7">
-              {publicLinks.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={`text-sm font-medium transition-colors ${
-                    isLandingRoute && landingHeaderDark
-                      ? "text-white/85 hover:text-ember-300"
-                      : location.pathname === item.to
-                      ? "font-semibold text-teal-700 dark:text-teal-400"
-                      : "text-foreground/80 hover:text-teal-600 dark:hover:text-teal-300"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
+              {publicLinks.map((item) => {
+                const isSignInLink = item.to === "/login";
+                if (isSignInLink) {
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className={`inline-flex items-center rounded-full border px-4 py-1.5 text-xs font-bold transition-colors ${
+                        isLandingRoute && landingHeaderDark
+                          ? "border-teal-300/60 bg-teal-800 text-white hover:bg-teal-700"
+                          : location.pathname === item.to
+                          ? "border-teal-800 bg-teal-800 text-white shadow-sm"
+                          : "border-teal-700 bg-teal-700 text-white shadow-sm hover:bg-teal-800"
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                }
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={`text-sm font-medium transition-colors ${
+                      isLandingRoute && landingHeaderDark
+                        ? "text-white/90 hover:text-ember-300"
+                        : location.pathname === item.to
+                        ? "font-semibold text-teal-800 dark:text-teal-300"
+                        : "text-foreground/85 hover:text-teal-700 dark:hover:text-teal-300"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
             </nav>
           )}
 
@@ -338,7 +358,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <>
                 <Link
                   to="/register"
-                  className="btn-tactile inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-ember-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-ember-600 sm:px-4 sm:py-2 sm:text-xs"
+                  className="btn-tactile inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-teal-700 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-teal-800 sm:px-4 sm:py-2 sm:text-xs"
                 >
                   {t("auth.registerCta")}
                 </Link>
@@ -384,11 +404,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {isLandingRoute ? (
-        <main id="main-content" className="min-w-0">
+        <main id="main-content" className="min-w-0 flex-1">
           {children}
         </main>
       ) : (
-        <div className="mx-auto flex max-w-7xl gap-6 px-4 py-6 sm:px-6">
+        <div className="mx-auto flex w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6">
           {user && (
             <aside className="no-print hidden w-56 shrink-0 md:block">
               <nav aria-label="Workspace navigation" className="sticky top-24 space-y-1">
@@ -400,10 +420,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       to={item.to}
                       end
                       className={({ isActive }) =>
-                        `flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                        `flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                           isActive
-                            ? "bg-teal-700 text-white shadow-sm"
-                            : "text-foreground/75 hover:bg-muted hover:text-foreground"
+                            ? "bg-teal-800 text-white shadow-sm dark:bg-teal-700 dark:text-white"
+                            : "text-foreground/80 hover:bg-muted hover:text-foreground"
                         }`
                       }
                     >
@@ -416,7 +436,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </aside>
           )}
 
-          <main id="main-content" className="min-w-0 flex-1">
+          <main id="main-content" className="flex min-w-0 flex-1 flex-col">
             {user && (
               <div className="no-print mb-4 flex gap-1.5 overflow-x-auto pb-1 md:hidden">
                 {navItems.map((item) => (
@@ -425,10 +445,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     to={item.to}
                     end
                     className={({ isActive }) =>
-                      `shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                      `shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                         isActive
-                          ? "bg-teal-700 text-white"
-                          : "border border-border bg-card text-foreground/80"
+                          ? "bg-teal-800 text-white dark:bg-teal-700 dark:text-white"
+                          : "border border-border bg-card text-foreground/85"
                       }`
                     }
                   >
@@ -460,7 +480,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {!isLandingRoute && (
-        <footer className="no-print border-t border-border bg-card/50 px-4 py-4 text-xs text-muted-foreground sm:px-6">
+        <footer className="no-print mt-auto border-t border-border bg-card/60 px-4 py-4 text-xs text-muted-foreground sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <span>SevaConnect NGO Volunteer Portal</span>
             <div className="flex flex-wrap items-center gap-4">
@@ -488,8 +508,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 to={item.to}
                 end
                 className={({ isActive }) =>
-                  `flex flex-col items-center gap-0.5 text-[11px] font-medium ${
-                    isActive ? "text-teal-700 dark:text-teal-400" : "text-muted-foreground"
+                  `flex flex-col items-center gap-0.5 text-[11px] font-semibold ${
+                    isActive ? "text-teal-800 dark:text-teal-300" : "text-muted-foreground"
                   }`
                 }
               >

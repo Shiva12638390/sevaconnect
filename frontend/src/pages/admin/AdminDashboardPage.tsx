@@ -11,7 +11,7 @@ import { StatusBadge } from "../../components/shared/StatusBadge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Skeleton } from "../../components/ui/skeleton";
-import { formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
+import { formatCountLabel, formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
 import { EventItem, User } from "../../types";
 
 interface OutboxEntry {
@@ -93,7 +93,7 @@ export function AdminDashboardPage() {
               </Link>
               <Link
                 to="/admin/events"
-                className="btn-tactile inline-flex h-10 shrink-0 items-center rounded-xl bg-ember-500 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-ember-600"
+                className="btn-tactile inline-flex h-10 shrink-0 items-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
               >
                 + Create / Manage Events
               </Link>
@@ -137,7 +137,7 @@ export function AdminDashboardPage() {
           <StatCard
             label="Open Events"
             value={openEvents.length}
-            hint={`${formatIndianNumber(events.length)} total events`}
+            hint={formatCountLabel(events.length, "total event")}
             icon={<Calendar className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
             tone="emerald"
             delay={0.1}
@@ -191,7 +191,7 @@ export function AdminDashboardPage() {
                             type="button"
                             size="sm"
                             loading={approvingId === v.id}
-                            className="shrink-0 bg-emerald-600 text-white hover:bg-emerald-700"
+                            className="shrink-0"
                             onClick={() => handleQuickApprove(v)}
                           >
                             Approve

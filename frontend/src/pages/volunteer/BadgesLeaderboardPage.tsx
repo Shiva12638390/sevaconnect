@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { Award, Medal, Search, Trophy } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
-import { AnimatedCard, AnimatedCounter, MotionButton } from "../../components/motion/MotionPrimitives";
+import { AnimatedCard, AnimatedCounter, MotionButton, PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
+import { EmptyState } from "../../components/shared/EmptyState";
+import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
 
 interface MilestoneItem {
@@ -37,10 +40,12 @@ interface LeaderboardRow {
 export function BadgesLeaderboardPage() {
   const { user } = useAuth();
   const { t } = useTranslation();
+  const reducedMotion = useReducedMotion();
 
   const [me, setMe] = useState<GamificationMe | null>(null);
   const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
   const [cityFilter, setCityFilter] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const loadLeaderboard = async (cityVal = cityFilter) => {
@@ -55,17 +60,21 @@ export function BadgesLeaderboardPage() {
 
   useEffect(() => {
     (async () => {
+      setLoading(true);
       try {
         const [myData] = await Promise.all([apiFetch<GamificationMe>("/gamification/me"), loadLeaderboard("")]);
         setMe(myData);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "Failed to load recognition data.");
+      } finally {
+        setLoading(false);
       }
     })();
   }, [user?.id]);
 
   return (
-    <div className="space-y-6">
+    <PageTransition>
+    <div className="min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("pages.badgesTitle")}</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -79,7 +88,16 @@ export function BadgesLeaderboardPage() {
         </div>
       )}
 
-      {me && (
+      {loading && !me ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Skeleton className="h-24 w-full rounded-2xl" />
+            <Skeleton className="h-24 w-full rounded-2xl" />
+            <Skeleton className="h-24 w-full rounded-2xl" />
+          </div>
+          <Skeleton className="h-52 w-full rounded-2xl" />
+        </div>
+      ) : me && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <AnimatedCard className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -131,11 +149,13 @@ export function BadgesLeaderboardPage() {
                       </span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          m.earned ? "bg-teal-600" : "bg-amber-500"
+                      <motion.div
+                        initial={reducedMotion ? false : { width: 0 }}
+                        animate={{ width: `${Math.min(100, Math.max(0, m.progress_pct))}%` }}
+                        transition={{ duration: reducedMotion ? 0 : 0.7, delay: reducedMotion ? 0 : idx * 0.05, ease: "easeOut" }}
+                        className={`h-full rounded-full ${
+                          m.earned ? "bg-teal-700 dark:bg-teal-400" : "bg-ember-500"
                         }`}
-                        style={{ width: `${m.progress_pct}%` }}
                       />
                     </div>
                   </div>
@@ -231,5 +251,6 @@ export function BadgesLeaderboardPage() {
         </div>
       </section>
     </div>
+    </PageTransition>
   );
 }

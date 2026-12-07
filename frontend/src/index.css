@@ -51,9 +51,10 @@
     --muted: 180 14% 93%;
     --muted-foreground: 185 16% 38%;
     --accent: 25 95% 53%;             /* #f97316 vibrant orange */
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 72% 48%;
-    --destructive-foreground: 0 0% 98%;
+    --accent-foreground: 185 38% 12%; /* WCAG AAA dark ink on saffron */
+    --destructive: 0 74% 44%;
+    --destructive-foreground: 0 0% 99%;
+    color-scheme: light;
     --success: 158 64% 34%;
     --success-foreground: 0 0% 100%;
     --warning: 38 92% 42%;
@@ -94,6 +95,7 @@
     --border: 188 26% 18%;
     --input: 188 26% 20%;
     --ring: 172 66% 50%;
+    color-scheme: dark;
   }
 
   * {

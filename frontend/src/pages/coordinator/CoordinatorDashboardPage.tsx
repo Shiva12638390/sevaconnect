@@ -11,7 +11,7 @@ import { StatusBadge } from "../../components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
+import { formatIndianDateTime, formatIndianNumber, pluralize } from "../../lib/formatters";
 import { EventItem, User } from "../../types";
 
 export function CoordinatorDashboardPage() {
@@ -131,10 +131,10 @@ export function CoordinatorDashboardPage() {
             ) : (
               <StaggerList className="grid min-w-0 gap-3 md:grid-cols-2">
                 {events.map((ev) => {
-                  const subline = `${ev.city} · ${formatIndianNumber(ev.approved_count)}/${formatIndianNumber(ev.volunteers_needed)} volunteers`;
+                  const subline = `${ev.city} · ${formatIndianNumber(ev.approved_count)}/${formatIndianNumber(ev.volunteers_needed)} ${pluralize(ev.volunteers_needed, "volunteer")}`;
                   return (
                     <StaggerItem key={ev.id} className="min-w-0">
-                      <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-xs transition hover:border-teal-300 dark:border-slate-800 dark:bg-slate-900/50 dark:hover:border-teal-800">
+                      <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-400 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/50 dark:hover:border-teal-700">
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <CauseBadge cause={ev.cause} size="sm" />

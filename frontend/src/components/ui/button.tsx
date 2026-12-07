@@ -22,12 +22,14 @@ export const buttonVariants = cva(
         "icon-sm": "h-8 w-8"
       },
       variant: {
-        default: "border-primary bg-primary text-primary-foreground shadow-sm hover:opacity-95",
-        destructive: "border-destructive bg-destructive text-destructive-foreground shadow-sm hover:opacity-95",
+        default:
+          "border-teal-700 bg-teal-700 text-white shadow-sm hover:bg-teal-800 dark:border-teal-600 dark:bg-teal-700 dark:text-white dark:hover:bg-teal-800",
+        destructive:
+          "border-rose-700 bg-rose-700 text-white shadow-sm hover:bg-rose-800 dark:border-rose-600 dark:bg-rose-700 dark:text-white dark:hover:bg-rose-800",
         ghost: "border-transparent text-foreground hover:bg-muted",
         link: "border-transparent text-primary underline-offset-4 hover:underline",
         outline: "border-border bg-card text-foreground hover:bg-muted",
-        secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-accent"
+        secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80"
       }
     }
   }

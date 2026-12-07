@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -26,8 +27,16 @@ export function LoginPage() {
   const { t } = useTranslation();
   const { login, loginWithGoogle, loginWithQr } = useAuth();
   const navigate = useNavigate();
+  const reducedMotion = useReducedMotion();
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  const rawGoogleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+  const isGoogleConfigured = Boolean(
+    rawGoogleClientId &&
+      rawGoogleClientId.includes(".apps.googleusercontent.com") &&
+      !rawGoogleClientId.toLowerCase().includes("your-google") &&
+      !rawGoogleClientId.toLowerCase().includes("replace")
+  );
+  const [googleBtnReady, setGoogleBtnReady] = useState(false);
 
   const emailId = useId();
   const passwordId = useId();
@@ -125,39 +134,91 @@ export function LoginPage() {
   };
 
   useEffect(() => {
-    if (!googleClientId || !googleBtnRef.current) return;
-    const initBtn = () => {
-      if (!window.google || !googleBtnRef.current) return;
-      const containerWidth = Math.max(220, Math.min(360, googleBtnRef.current.clientWidth || 320));
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: async ({ credential }) => {
-          try {
-            const user = await loginWithGoogle(credential);
-            redirectByRole(user.role);
-          } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Google sign in failed.");
-          }
-        }
-      });
-      window.google.accounts.id.renderButton(googleBtnRef.current, {
-        theme: "outline",
-        size: "large",
-        width: String(containerWidth)
-      });
+    if (!isGoogleConfigured || !googleBtnRef.current) {
+      setGoogleBtnReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    let checkTimer: number | undefined;
+    let observer: MutationObserver | undefined;
+
+    const verifyRenderedButton = () => {
+      if (cancelled || !googleBtnRef.current) return;
+      const iframeOrBtn = googleBtnRef.current.querySelector("iframe, [role='button'], div > div");
+      const rect = googleBtnRef.current.getBoundingClientRect();
+      if (iframeOrBtn && rect.height >= 24 && rect.width >= 120) {
+        setGoogleBtnReady(true);
+      }
     };
 
-    if (window.google) {
+    const initBtn = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleBtnRef.current) return;
+      try {
+        googleBtnRef.current.innerHTML = "";
+        const containerWidth = Math.max(220, Math.min(360, googleBtnRef.current.clientWidth || 320));
+        window.google.accounts.id.initialize({
+          client_id: rawGoogleClientId,
+          callback: async ({ credential }) => {
+            try {
+              const user = await loginWithGoogle(credential);
+              redirectByRole(user.role);
+            } catch (err) {
+              setError(err instanceof ApiError ? err.message : "Google sign in failed.");
+            }
+          }
+        });
+        window.google.accounts.id.renderButton(googleBtnRef.current, {
+          theme: "outline",
+          size: "large",
+          width: String(containerWidth)
+        });
+        observer = new MutationObserver(() => verifyRenderedButton());
+        observer.observe(googleBtnRef.current, { childList: true, subtree: true });
+        checkTimer = window.setTimeout(() => {
+          verifyRenderedButton();
+          if (
+            !cancelled &&
+            googleBtnRef.current &&
+            googleBtnRef.current.getBoundingClientRect().height < 24
+          ) {
+            setGoogleBtnReady(false);
+          }
+        }, 1200);
+      } catch {
+        if (!cancelled) setGoogleBtnReady(false);
+      }
+    };
+
+    if (window.google?.accounts?.id) {
       initBtn();
     } else {
-      const script = document.createElement("script");
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.defer = true;
-      script.onload = initBtn;
-      document.head.appendChild(script);
+      const existingScript = document.querySelector<HTMLScriptElement>('script[data-google-gsi="true"]');
+      if (existingScript) {
+        existingScript.addEventListener("load", initBtn, { once: true });
+        existingScript.addEventListener("error", () => {
+          if (!cancelled) setGoogleBtnReady(false);
+        }, { once: true });
+      } else {
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.dataset.googleGsi = "true";
+        script.onload = initBtn;
+        script.onerror = () => {
+          if (!cancelled) setGoogleBtnReady(false);
+        };
+        document.head.appendChild(script);
+      }
     }
-  }, [googleClientId]);
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      if (checkTimer !== undefined) window.clearTimeout(checkTimer);
+    };
+  }, [isGoogleConfigured, rawGoogleClientId]);
 
   return (
     <PageTransition>
@@ -235,13 +296,21 @@ export function LoginPage() {
                   setError("");
                   setFieldErrors({});
                 }}
-                className={`min-h-[40px] min-w-0 truncate rounded-lg px-2 py-2 transition-colors ${
+                className={`relative min-h-[40px] min-w-0 truncate rounded-lg px-2 py-2 transition-colors ${
                   mode === "password"
-                    ? "bg-card text-primary shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "text-white"
+                    : "text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
                 }`}
               >
-                Email &amp; Password
+                {mode === "password" && (
+                  <motion.span
+                    layoutId={reducedMotion ? undefined : "loginMethodTabIndicator"}
+                    transition={{ type: "spring", stiffness: 400, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-teal-700 shadow-sm"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">Email &amp; Password</span>
               </button>
               <button
                 type="button"
@@ -252,14 +321,22 @@ export function LoginPage() {
                   setError("");
                   setFieldErrors({});
                 }}
-                className={`inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 truncate rounded-lg px-2 py-2 transition-colors ${
+                className={`relative inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 truncate rounded-lg px-2 py-2 transition-colors ${
                   mode === "qr"
-                    ? "bg-card text-primary shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "text-white"
+                    : "text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
                 }`}
               >
-                <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">QR + PIN</span>
+                {mode === "qr" && (
+                  <motion.span
+                    layoutId={reducedMotion ? undefined : "loginMethodTabIndicator"}
+                    transition={{ type: "spring", stiffness: 400, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-teal-700 shadow-sm"
+                    aria-hidden="true"
+                  />
+                )}
+                <QrCode className="relative z-10 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="relative z-10 truncate">QR + PIN</span>
               </button>
             </div>
 
@@ -284,8 +361,9 @@ export function LoginPage() {
                       value={email}
                       onChange={(e) => {
                         setEmail(e.target.value);
-                        if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: "" }));
+                        if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: validateEmail(e.target.value) || "" }));
                       }}
+                      onBlur={() => setFieldErrors((p) => ({ ...p, email: validateEmail(email) || "" }))}
                       placeholder="you@example.org"
                       className="pl-9"
                     />
@@ -322,8 +400,11 @@ export function LoginPage() {
                       value={password}
                       onChange={(e) => {
                         setPassword(e.target.value);
-                        if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: "" }));
+                        if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: e.target.value ? "" : "Password is required." }));
                       }}
+                      onBlur={() =>
+                        setFieldErrors((p) => ({ ...p, password: password ? "" : "Password is required." }))
+                      }
                       className="pl-9 pr-11"
                     />
                     <button
@@ -438,8 +519,20 @@ export function LoginPage() {
               </form>
             )}
 
-            {googleClientId && (
-              <div className="mt-4 flex w-full min-w-0 justify-center overflow-hidden">
+            {isGoogleConfigured && (
+              <div
+                className={
+                  googleBtnReady
+                    ? "mt-4 flex w-full min-w-0 flex-col items-center gap-2 overflow-hidden"
+                    : "pointer-events-none h-0 overflow-hidden opacity-0"
+                }
+                aria-hidden={!googleBtnReady}
+              >
+                <div className="flex w-full items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  <span>or</span>
+                  <span className="h-px flex-1 bg-border" />
+                </div>
                 <div ref={googleBtnRef} className="max-w-full" />
               </div>
             )}

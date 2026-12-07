@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
+import { AnimatedCard, MotionButton, PageTransition } from "../../components/motion/MotionPrimitives";
+import { EmptyState } from "../../components/shared/EmptyState";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianDate } from "../../lib/formatters";
 import { clearOfflineQr, getOfflineQr, OfflineQrRecord, saveOfflineQr } from "../../lib/offlineDb";
@@ -21,12 +24,14 @@ export function MyQrCardPage() {
   const { user } = useAuth();
   const { t } = useTranslation();
   const [qrData, setQrData] = useState<QrIdResponse | null>(null);
+  const [loadingQr, setLoadingQr] = useState(true);
   const [offlineCached, setOfflineCached] = useState(false);
   const [cachedAt, setCachedAt] = useState<string>("");
   const [checkInMsg, setCheckInMsg] = useState("");
   const [err, setErr] = useState("");
 
   const loadQr = async () => {
+    setLoadingQr(true);
     setErr("");
     try {
       const res = await apiFetch<QrIdResponse>("/qr/my-id-token");
@@ -64,6 +69,8 @@ export function MyQrCardPage() {
       } else {
         setErr(error instanceof ApiError ? error.message : "Unable to load QR code.");
       }
+    } finally {
+      setLoadingQr(false);
     }
   };
 
@@ -126,7 +133,8 @@ export function MyQrCardPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <PageTransition>
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">{t("pages.qrTitle")}</h1>
@@ -144,10 +152,20 @@ export function MyQrCardPage() {
       {err && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800 dark:bg-rose-950/50 dark:text-rose-200">{err}</div>}
       {checkInMsg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">{checkInMsg}</div>}
 
-      {qrData && (
+      {loadingQr && !qrData ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Skeleton className="h-72 w-full rounded-2xl" />
+          <Skeleton className="h-72 w-full rounded-2xl" />
+        </div>
+      ) : !qrData ? (
+        <EmptyState
+          title="Digital QR ID unavailable"
+          description={err || "Your signed volunteer QR pass could not be loaded yet."}
+        />
+      ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Digital ID Card */}
-          <div className="rounded-2xl border-2 border-teal-700 bg-white p-6 shadow-sm dark:bg-slate-900">
+          <AnimatedCard className="rounded-2xl border-2 border-teal-700 bg-white p-6 shadow-sm transition-shadow hover:shadow-md dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <img src="/logo.svg" alt="SevaConnect" className="h-10 w-10 rounded-lg" />
@@ -185,46 +203,51 @@ export function MyQrCardPage() {
             </div>
 
             <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 no-print">
-              <button
+              <MotionButton
+                type="button"
                 onClick={handleDownloadPng}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Download className="h-3.5 w-3.5" /> Download QR PNG
-              </button>
-              <button
+              </MotionButton>
+              <MotionButton
+                type="button"
                 onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/id-card.pdf", "volunteer-id-card.pdf")}
                 disabled={offlineCached}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-700 px-3.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50 dark:text-teal-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-700 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50 dark:border-teal-400 dark:text-teal-200 dark:hover:bg-teal-950/50"
               >
                 <Download className="h-3.5 w-3.5" /> Official ID Card PDF
-              </button>
-              <button
+              </MotionButton>
+              <MotionButton
+                type="button"
                 onClick={() => window.print()}
                 className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
               >
                 Print ID Card
-              </button>
-              <button
+              </MotionButton>
+              <MotionButton
+                type="button"
                 onClick={handleRotate}
                 disabled={offlineCached}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50 dark:border-amber-800 dark:text-amber-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-50 disabled:opacity-50 dark:border-amber-700 dark:text-amber-200"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Rotate &amp; Revoke Old QR
-              </button>
+              </MotionButton>
             </div>
-          </div>
+          </AnimatedCard>
 
           {/* Self Check-In via Event QR */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <AnimatedCard delay={0.06} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-base font-bold">Event Self Check-In / Check-Out</h2>
             <p className="text-xs text-slate-500">
               Scan the event venue&apos;s QR code during the active event window. If geofence enforcement is enabled,
               your browser GPS location is verified automatically.
             </p>
             <QrScannerBox title="Scan Event Check-In QR" onScan={handleSelfCheckIn} />
-          </div>
+          </AnimatedCard>
         </div>
       )}
     </div>
+    </PageTransition>
   );
 }

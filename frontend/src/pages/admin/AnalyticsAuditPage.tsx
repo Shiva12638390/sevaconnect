@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/ca
 import { Input } from "../../components/ui/input";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useTheme } from "../../contexts/ThemeContext";
-import { formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
+import { formatCountLabel, formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
 
 const AnalyticsCharts = lazy(() => import("../../components/analytics/AnalyticsCharts"));
 
@@ -140,7 +140,7 @@ export function AnalyticsAuditPage() {
                     <AnimatedCounter value={overview.kpis.total_verified_hours} decimals={1} suffix=" hrs" />
                   </div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
-                    {formatIndianNumber(overview.kpis.total_events)} active &amp; past events
+                    {formatCountLabel(overview.kpis.total_events, "active & past event", "active & past events")}
                   </div>
                 </AnimatedCard>
                 <AnimatedCard delay={0.1} className="rounded-2xl border border-border border-t-2 border-t-teal-600 bg-card p-5 shadow-sm">
@@ -156,7 +156,7 @@ export function AnalyticsAuditPage() {
                     <AnimatedCounter value={overview.kpis.average_event_rating} decimals={2} suffix=" ★" />
                   </div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
-                    {formatIndianNumber(overview.kpis.completed_events)} completed events
+                    {formatCountLabel(overview.kpis.completed_events, "completed event", "completed events")}
                   </div>
                 </AnimatedCard>
               </div>

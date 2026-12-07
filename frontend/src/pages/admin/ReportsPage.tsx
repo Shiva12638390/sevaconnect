@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
-import { PageTransition } from "../../components/motion/MotionPrimitives";
+import { AnimatedCard, PageTransition } from "../../components/motion/MotionPrimitives";
 import { PageHeader } from "../../components/shared/PageHeader";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
+import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
 import { EventItem } from "../../types";
 
@@ -23,11 +24,13 @@ export function ReportsPage() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [selectedEventId, setSelectedEventId] = useState("");
   const [period, setPeriod] = useState<"monthly" | "annual">("monthly");
+  const [loadingEvents, setLoadingEvents] = useState(true);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
   useEffect(() => {
+    setLoadingEvents(true);
     const query = isAdmin ? "/events" : "/events?assigned_only=true";
     apiFetch<{ items: EventItem[] }>(query)
       .then((res) => {
@@ -36,6 +39,9 @@ export function ReportsPage() {
       })
       .catch((error) => {
         setErr(error instanceof ApiError ? error.message : "Failed to load events for reports.");
+      })
+      .finally(() => {
+        setLoadingEvents(false);
       });
   }, [isAdmin]);
 
@@ -95,9 +101,16 @@ export function ReportsPage() {
           </div>
         )}
 
+        {loadingEvents ? (
+          <div className="grid gap-6 md:grid-cols-2">
+            <Skeleton className="h-56 w-full rounded-2xl" />
+            <Skeleton className="h-56 w-full rounded-2xl" />
+          </div>
+        ) : (
         <div className="grid gap-6 md:grid-cols-2">
           {/* Event-Specific PDFs & Exports */}
-          <Card>
+          <AnimatedCard>
+          <Card className="h-full">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <FileText className="h-4 w-4 text-teal-600 dark:text-teal-400" />
@@ -198,10 +211,12 @@ export function ReportsPage() {
               </div>
             </CardContent>
           </Card>
+          </AnimatedCard>
 
           {/* Admin Global Reports & Donor Impact */}
           {isAdmin && (
-            <Card>
+            <AnimatedCard delay={0.05}>
+            <Card className="h-full">
               <CardHeader>
                 <CardTitle className="text-base">NGO Impact, Donor &amp; Directory Reports</CardTitle>
                 <CardDescription>
@@ -316,8 +331,10 @@ export function ReportsPage() {
                 </div>
               </CardContent>
             </Card>
+            </AnimatedCard>
           )}
         </div>
+        )}
       </div>
     </PageTransition>
   );
