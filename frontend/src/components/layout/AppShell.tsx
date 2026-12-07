@@ -44,9 +44,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<string>("");
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [landingBrandOpen, setLandingBrandOpen] = useState(false);
+  const [landingHeaderDark, setLandingHeaderDark] = useState(false);
 
   const isLandingRoute =
     !user && (location.pathname === "/" || location.pathname === "/welcome");
+
+  useEffect(() => {
+    if (!isLandingRoute) {
+      setLandingBrandOpen(false);
+      setLandingHeaderDark(false);
+      return;
+    }
+    const onHeaderSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ open?: boolean; dark?: boolean }>).detail || {};
+      if (typeof detail.open === "boolean") setLandingBrandOpen(detail.open);
+      if (typeof detail.dark === "boolean") setLandingHeaderDark(detail.dark);
+    };
+    window.addEventListener("sevaconnect:landing-header", onHeaderSync);
+    return () => {
+      window.removeEventListener("sevaconnect:landing-header", onHeaderSync);
+    };
+  }, [isLandingRoute]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -160,18 +179,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         Skip to main content
       </a>
-      <header className="no-print sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md">
+      <header
+        className={`no-print sticky top-0 z-40 border-b backdrop-blur-md transition-colors duration-300 ${
+          isLandingRoute && landingHeaderDark
+            ? "border-white/15 bg-[#071115]/80 text-white"
+            : "border-border/80 bg-background/85 text-foreground"
+        }`}
+      >
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
           <Link
             to="/"
             className="flex min-w-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-2.5"
           >
             <img src="/logo.svg" alt="SevaConnect" className="h-8 w-8 shrink-0 rounded-xl shadow-sm sm:h-9 sm:w-9" />
-            <div className="min-w-0">
-              <div className="truncate text-sm font-extrabold tracking-tight text-teal-700 dark:text-teal-400 sm:text-base">
+            <div
+              className={`min-w-0 overflow-hidden transition-all duration-500 ${
+                isLandingRoute && !landingBrandOpen
+                  ? "max-w-0 opacity-0 sm:max-w-0"
+                  : "max-w-[210px] opacity-100"
+              }`}
+            >
+              <div
+                className={`truncate whitespace-nowrap text-sm font-extrabold tracking-tight sm:text-base ${
+                  isLandingRoute && landingHeaderDark
+                    ? "text-white"
+                    : "text-teal-700 dark:text-teal-400"
+                }`}
+              >
                 {t("app.name")}
+                {isLandingRoute && <sup className="ml-0.5 text-[10px] font-semibold opacity-70">™</sup>}
               </div>
-              <div className="hidden sm:block text-[11px] font-medium text-muted-foreground">
+              <div
+                className={`hidden whitespace-nowrap text-[11px] font-medium sm:block ${
+                  isLandingRoute && landingHeaderDark ? "text-slate-300" : "text-muted-foreground"
+                }`}
+              >
                 {t("app.tagline")}
               </div>
             </div>
@@ -183,8 +225,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`text-sm font-medium transition-colors hover:text-teal-600 dark:hover:text-teal-300 ${
-                    location.pathname === item.to ? "text-teal-700 dark:text-teal-400 font-semibold" : "text-foreground/80"
+                  className={`text-sm font-medium transition-colors ${
+                    isLandingRoute && landingHeaderDark
+                      ? "text-white/85 hover:text-ember-300"
+                      : location.pathname === item.to
+                      ? "font-semibold text-teal-700 dark:text-teal-400"
+                      : "text-foreground/80 hover:text-teal-600 dark:hover:text-teal-300"
                   }`}
                 >
                   {item.label}
