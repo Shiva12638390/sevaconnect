@@ -1,6 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, Literal
+import unicodedata
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -15,6 +16,23 @@ LanguageCode = Literal["en", "hi"]
 
 INDIAN_PINCODE_RE = re.compile(r"^[1-9]\d{5}$")
 PHONE_ALLOWED_RE = re.compile(r"^[+\d\s\-()]+$")
+ALLOWED_EMERGENCY_RELATIONS = {
+    "parent": "Parent",
+    "spouse": "Spouse",
+    "sibling": "Sibling",
+    "friend": "Friend",
+    "other": "Other",
+}
+
+FULL_NAME_MIN = 2
+FULL_NAME_MAX = 50
+CITY_MIN = 2
+CITY_MAX = 40
+ADDRESS_MAX = 120
+MAX_SKILL_ITEMS = 10
+MAX_SKILL_LEN = 30
+MAX_LANGUAGE_ITEMS = 10
+MAX_LANGUAGE_LEN = 30
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -22,7 +40,85 @@ def _ensure_utc(dt: datetime) -> datetime:
 
 
 def _clean_text(value: str) -> str:
-    return (value or "").strip()
+    normalized = unicodedata.normalize("NFKC", value or "")
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _detect_allowed_script(ch: str) -> str | None:
+    """Classify a single Unicode letter/mark into one allowed script, rejecting IPA/Greek/Cyrillic lookalikes."""
+    cp = ord(ch)
+    cat = unicodedata.category(ch)
+    if not (cat.startswith("L") or cat.startswith("M")):
+        return None
+    # Latin: Basic Latin letters, Latin-1 Supplement letters, Latin Extended-A, standard combining marks
+    if (
+        (0x0041 <= cp <= 0x005A)
+        or (0x0061 <= cp <= 0x007A)
+        or (0x00C0 <= cp <= 0x00D6)
+        or (0x00D8 <= cp <= 0x00F6)
+        or (0x00F8 <= cp <= 0x00FF)
+        or (0x0100 <= cp <= 0x017F)
+        or (0x0300 <= cp <= 0x036F)
+    ):
+        return "latin"
+    if (0x0900 <= cp <= 0x0963) or (0x0971 <= cp <= 0x097F):
+        return "devanagari"
+    if (0x0980 <= cp <= 0x09E3) or (0x09EA <= cp <= 0x09FF):
+        return "bengali"
+    if (0x0A00 <= cp <= 0x0A65) or (0x0A70 <= cp <= 0x0A7F):
+        return "gurmukhi"
+    if (0x0A80 <= cp <= 0x0AE5) or (0x0AF0 <= cp <= 0x0AFF):
+        return "gujarati"
+    if (0x0B00 <= cp <= 0x0B65) or (0x0B70 <= cp <= 0x0B7F):
+        return "odia"
+    if (0x0B80 <= cp <= 0x0BE5) or (0x0BF0 <= cp <= 0x0BFF):
+        return "tamil"
+    if (0x0C00 <= cp <= 0x0C65) or (0x0C70 <= cp <= 0x0C7F):
+        return "telugu"
+    if (0x0C80 <= cp <= 0x0CE5) or (0x0CF0 <= cp <= 0x0CFF):
+        return "kannada"
+    if (0x0D00 <= cp <= 0x0D65) or (0x0D70 <= cp <= 0x0D7F):
+        return "malayalam"
+    return None
+
+
+def _validate_single_script_name(
+    value: str | None,
+    label: str,
+    min_len: int,
+    max_len: int,
+    *,
+    allow_empty: bool = False,
+) -> str | None:
+    if value is None:
+        return None
+    cleaned = _clean_text(value).replace("\u2019", "'")
+    if allow_empty and cleaned == "":
+        return ""
+    if len(cleaned) < min_len:
+        raise ValueError(f"{label} must be at least {min_len} characters.")
+    if len(cleaned) > max_len:
+        raise ValueError(f"{label} must be at most {max_len} characters.")
+
+    scripts: set[str] = set()
+    letter_count = 0
+    for ch in cleaned:
+        if ch in (" ", ".", "'", "-"):
+            continue
+        script = _detect_allowed_script(ch)
+        if script is None:
+            raise ValueError(
+                f"{label} may only use letters from one script (Latin or a single Indian script) plus spaces, ., ', or -."
+            )
+        scripts.add(script)
+        if unicodedata.category(ch).startswith("L"):
+            letter_count += 1
+
+    if letter_count < 2:
+        raise ValueError(f"{label} must contain at least 2 letters.")
+    if len(scripts) > 1:
+        raise ValueError(f"{label} cannot mix letters from multiple scripts.")
+    return cleaned
 
 
 def _validate_required_text(value: str, label: str, min_len: int, max_len: int) -> str:
@@ -116,14 +212,27 @@ def parse_oid(val: str) -> ObjectId | None:
 
 
 class EmergencyContact(BaseModel):
-    name: str = Field(default="", max_length=100)
-    relation: str = Field(default="", max_length=60)
+    name: str = Field(default="", max_length=FULL_NAME_MAX)
+    relation: str = Field(default="", max_length=30)
     phone: str = Field(default="", max_length=30)
 
-    @field_validator("name", "relation")
+    @field_validator("name")
     @classmethod
-    def clean_contact_text(cls, v: str) -> str:
-        return _clean_text(v)
+    def check_contact_name(cls, v: str) -> str:
+        return _validate_single_script_name(
+            v, "Emergency contact name", FULL_NAME_MIN, FULL_NAME_MAX, allow_empty=True
+        ) or ""
+
+    @field_validator("relation")
+    @classmethod
+    def check_contact_relation(cls, v: str) -> str:
+        cleaned = _clean_text(v)
+        if not cleaned:
+            return ""
+        canonical = ALLOWED_EMERGENCY_RELATIONS.get(cleaned.lower())
+        if not canonical:
+            raise ValueError("Emergency contact relation must be Parent, Spouse, Sibling, Friend, or Other.")
+        return canonical
 
     @field_validator("phone")
     @classmethod
@@ -154,14 +263,14 @@ class RegisterRequest(BaseModel):
 
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    full_name: str = Field(min_length=2, max_length=120)
+    full_name: str = Field(min_length=FULL_NAME_MIN, max_length=FULL_NAME_MAX)
     phone: str = Field(default="", max_length=30)
     skills: list[str] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=lambda: ["en"])
     availability: AvailabilityConfig = Field(default_factory=AvailabilityConfig)
     emergency_contact: EmergencyContact = Field(default_factory=EmergencyContact)
-    address: str = Field(default="", max_length=240)
-    city: str = Field(default="", max_length=80)
+    address: str = Field(default="", max_length=ADDRESS_MAX)
+    city: str = Field(default="", max_length=CITY_MAX)
     pincode: str = Field(default="", max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
@@ -189,7 +298,7 @@ class RegisterRequest(BaseModel):
     @field_validator("full_name")
     @classmethod
     def check_full_name(cls, v: str) -> str:
-        return _validate_required_text(v, "Full name", 2, 120)
+        return _validate_single_script_name(v, "Full name", FULL_NAME_MIN, FULL_NAME_MAX) or ""
 
     @field_validator("phone")
     @classmethod
@@ -199,12 +308,12 @@ class RegisterRequest(BaseModel):
     @field_validator("city")
     @classmethod
     def check_city(cls, v: str) -> str:
-        return _validate_optional_text(v, "City", 2, 80, allow_empty=True) or ""
+        return _validate_single_script_name(v, "City", CITY_MIN, CITY_MAX, allow_empty=True) or ""
 
     @field_validator("address")
     @classmethod
     def clean_address(cls, v: str) -> str:
-        return _clean_text(v)
+        return _validate_optional_text(v, "Address", 0, ADDRESS_MAX, allow_empty=True) or ""
 
     @field_validator("pincode")
     @classmethod
@@ -214,12 +323,12 @@ class RegisterRequest(BaseModel):
     @field_validator("skills")
     @classmethod
     def check_skills(cls, v: list[str]) -> list[str]:
-        return _validate_string_list(v, "skills") or []
+        return _validate_string_list(v, "skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN) or []
 
     @field_validator("languages")
     @classmethod
     def check_languages(cls, v: list[str]) -> list[str]:
-        return _validate_string_list(v, "languages", max_items=15, max_item_len=20) or ["en"]
+        return _validate_string_list(v, "languages", max_items=MAX_LANGUAGE_ITEMS, max_item_len=MAX_LANGUAGE_LEN) or ["en"]
 
     @model_validator(mode="after")
     def check_coords(self) -> "RegisterRequest":
@@ -302,15 +411,15 @@ class DeleteAccountRequest(BaseModel):
 
 # ---------------- Volunteer / User Schemas ----------------
 class VolunteerProfileUpdate(BaseModel):
-    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    full_name: str | None = Field(default=None, min_length=FULL_NAME_MIN, max_length=FULL_NAME_MAX)
     phone: str | None = Field(default=None, max_length=30)
     bio: str | None = Field(default=None, max_length=500)
     skills: list[str] | None = None
     languages: list[str] | None = None
     availability: AvailabilityConfig | None = None
     emergency_contact: EmergencyContact | None = None
-    address: str | None = Field(default=None, max_length=240)
-    city: str | None = Field(default=None, max_length=80)
+    address: str | None = Field(default=None, max_length=ADDRESS_MAX)
+    city: str | None = Field(default=None, max_length=CITY_MAX)
     pincode: str | None = Field(default=None, max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
@@ -321,22 +430,27 @@ class VolunteerProfileUpdate(BaseModel):
     @field_validator("full_name")
     @classmethod
     def check_full_name(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "Full name", 2, 120)
+        return _validate_single_script_name(v, "Full name", FULL_NAME_MIN, FULL_NAME_MAX)
 
     @field_validator("phone")
     @classmethod
     def check_phone(cls, v: str | None) -> str | None:
         return _validate_phone(v, "Phone")
 
-    @field_validator("bio", "address")
+    @field_validator("bio")
     @classmethod
-    def clean_optional_bio_address(cls, v: str | None) -> str | None:
-        return _clean_text(v) if v is not None else None
+    def clean_optional_bio(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Bio", 0, 500, allow_empty=True)
+
+    @field_validator("address")
+    @classmethod
+    def clean_optional_address(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Address", 0, ADDRESS_MAX, allow_empty=True)
 
     @field_validator("city")
     @classmethod
     def check_city(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "City", 2, 80, allow_empty=True)
+        return _validate_single_script_name(v, "City", CITY_MIN, CITY_MAX, allow_empty=True)
 
     @field_validator("pincode")
     @classmethod
@@ -346,12 +460,12 @@ class VolunteerProfileUpdate(BaseModel):
     @field_validator("skills")
     @classmethod
     def check_skills(cls, v: list[str] | None) -> list[str] | None:
-        return _validate_string_list(v, "skills")
+        return _validate_string_list(v, "skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN)
 
     @field_validator("languages")
     @classmethod
     def check_languages(cls, v: list[str] | None) -> list[str] | None:
-        return _validate_string_list(v, "languages", max_items=15, max_item_len=20)
+        return _validate_string_list(v, "languages", max_items=MAX_LANGUAGE_ITEMS, max_item_len=MAX_LANGUAGE_LEN)
 
     @model_validator(mode="after")
     def check_coords(self) -> "VolunteerProfileUpdate":
@@ -385,21 +499,18 @@ class UserRoleUpdate(BaseModel):
 
 class CoordinatorProvisionRequest(BaseModel):
     email: EmailStr
-    full_name: str = Field(default="", max_length=120)
-    city: str = Field(default="", max_length=80)
+    full_name: str = Field(default="", max_length=FULL_NAME_MAX)
+    city: str = Field(default="", max_length=CITY_MAX)
 
     @field_validator("full_name")
     @classmethod
     def check_full_name(cls, v: str) -> str:
-        cleaned = _clean_text(v)
-        if cleaned and len(cleaned) < 2:
-            raise ValueError("Full name must be at least 2 characters.")
-        return cleaned
+        return _validate_single_script_name(v, "Full name", FULL_NAME_MIN, FULL_NAME_MAX, allow_empty=True) or ""
 
     @field_validator("city")
     @classmethod
     def check_city(cls, v: str) -> str:
-        return _validate_optional_text(v, "City", 2, 80, allow_empty=True) or ""
+        return _validate_single_script_name(v, "City", CITY_MIN, CITY_MAX, allow_empty=True) or ""
 
 
 # ---------------- Events & Shifts Schemas ----------------
@@ -409,8 +520,8 @@ class EventCreate(BaseModel):
     cause: str = Field(min_length=2, max_length=80)
     start_at: datetime
     end_at: datetime
-    address: str = Field(min_length=3, max_length=240)
-    city: str = Field(min_length=2, max_length=80)
+    address: str = Field(min_length=3, max_length=ADDRESS_MAX)
+    city: str = Field(min_length=CITY_MIN, max_length=CITY_MAX)
     pincode: str = Field(default="", max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
@@ -438,12 +549,12 @@ class EventCreate(BaseModel):
     @field_validator("address")
     @classmethod
     def check_address(cls, v: str) -> str:
-        return _validate_required_text(v, "Address", 3, 240)
+        return _validate_required_text(v, "Address", 3, ADDRESS_MAX)
 
     @field_validator("city")
     @classmethod
     def check_city(cls, v: str) -> str:
-        return _validate_required_text(v, "City", 2, 80)
+        return _validate_single_script_name(v, "City", CITY_MIN, CITY_MAX) or ""
 
     @field_validator("pincode")
     @classmethod
@@ -453,7 +564,7 @@ class EventCreate(BaseModel):
     @field_validator("required_skills")
     @classmethod
     def check_required_skills(cls, v: list[str]) -> list[str]:
-        return _validate_string_list(v, "required_skills") or []
+        return _validate_string_list(v, "required_skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN) or []
 
     @model_validator(mode="after")
     def check_schedule_and_coords(self) -> "EventCreate":
@@ -469,8 +580,8 @@ class EventUpdate(BaseModel):
     cause: str | None = Field(default=None, min_length=2, max_length=80)
     start_at: datetime | None = None
     end_at: datetime | None = None
-    address: str | None = Field(default=None, min_length=3, max_length=240)
-    city: str | None = Field(default=None, min_length=2, max_length=80)
+    address: str | None = Field(default=None, min_length=3, max_length=ADDRESS_MAX)
+    city: str | None = Field(default=None, min_length=CITY_MIN, max_length=CITY_MAX)
     pincode: str | None = Field(default=None, max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
@@ -498,12 +609,12 @@ class EventUpdate(BaseModel):
     @field_validator("address")
     @classmethod
     def check_address(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "Address", 3, 240)
+        return _validate_optional_text(v, "Address", 3, ADDRESS_MAX)
 
     @field_validator("city")
     @classmethod
     def check_city(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "City", 2, 80)
+        return _validate_single_script_name(v, "City", CITY_MIN, CITY_MAX)
 
     @field_validator("pincode")
     @classmethod
@@ -513,7 +624,7 @@ class EventUpdate(BaseModel):
     @field_validator("required_skills")
     @classmethod
     def check_required_skills(cls, v: list[str] | None) -> list[str] | None:
-        return _validate_string_list(v, "required_skills")
+        return _validate_string_list(v, "required_skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN)
 
     @model_validator(mode="after")
     def check_schedule_and_coords(self) -> "EventUpdate":
@@ -549,7 +660,7 @@ class ShiftCreate(BaseModel):
     @field_validator("required_skills")
     @classmethod
     def check_skills(cls, v: list[str]) -> list[str]:
-        return _validate_string_list(v, "required_skills") or []
+        return _validate_string_list(v, "required_skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN) or []
 
     @model_validator(mode="after")
     def check_times(self) -> "ShiftCreate":
@@ -579,7 +690,7 @@ class ShiftUpdate(BaseModel):
     @field_validator("required_skills")
     @classmethod
     def check_skills(cls, v: list[str] | None) -> list[str] | None:
-        return _validate_string_list(v, "required_skills")
+        return _validate_string_list(v, "required_skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN)
 
     @model_validator(mode="after")
     def check_times(self) -> "ShiftUpdate":
@@ -700,7 +811,12 @@ class ManualAttendanceRequest(BaseModel):
 
     @model_validator(mode="after")
     def check_duration(self) -> "ManualAttendanceRequest":
-        delta = (_ensure_utc(self.check_out_at) - _ensure_utc(self.check_in_at)).total_seconds()
+        now_limit = datetime.now(timezone.utc) + timedelta(minutes=2)
+        in_utc = _ensure_utc(self.check_in_at)
+        out_utc = _ensure_utc(self.check_out_at)
+        if in_utc > now_limit or out_utc > now_limit:
+            raise ValueError("Attendance check-in and check-out times cannot be in the future.")
+        delta = (out_utc - in_utc).total_seconds()
         if delta <= 0:
             raise ValueError("Check-out time must be after check-in time.")
         if delta > 48 * 3600:
@@ -812,6 +928,11 @@ class EmergencyCalloutCreate(BaseModel):
     def check_message(cls, v: str) -> str:
         return _validate_required_text(v, "Call-out message", 5, 2000)
 
+    @field_validator("city")
+    @classmethod
+    def check_city(cls, v: str | None) -> str | None:
+        return _validate_single_script_name(v, "City", CITY_MIN, CITY_MAX, allow_empty=True)
+
     @field_validator("pincode")
     @classmethod
     def check_pincode(cls, v: str | None) -> str | None:
@@ -820,7 +941,7 @@ class EmergencyCalloutCreate(BaseModel):
     @field_validator("required_skills")
     @classmethod
     def check_skills(cls, v: list[str]) -> list[str]:
-        return _validate_string_list(v, "required_skills") or []
+        return _validate_string_list(v, "required_skills", max_items=MAX_SKILL_ITEMS, max_item_len=MAX_SKILL_LEN) or []
 
     @model_validator(mode="after")
     def check_coords(self) -> "EmergencyCalloutCreate":

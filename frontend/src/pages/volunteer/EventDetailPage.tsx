@@ -270,23 +270,29 @@ export function EventDetailPage() {
                     </Button>
                   </div>
                 ) : (
-                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-                    <Input
-                      value={note}
-                      maxLength={300}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder="Optional note about your skills or availability..."
-                      className="min-w-0 flex-1"
-                    />
-                    <Button
-                      type="button"
-                      onClick={handleApply}
-                      loading={applying}
-                      disabled={event.status !== "open"}
-                      className="shrink-0"
-                    >
-                      {t("events.apply")}
-                    </Button>
+                  <div className="space-y-1.5">
+                    <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                      <Input
+                        value={note}
+                        maxLength={300}
+                        onChange={(e) => setNote(e.target.value.slice(0, 300))}
+                        placeholder="Optional note about your skills or availability..."
+                        className="min-w-0 flex-1"
+                      />
+                      <Button
+                        type="button"
+                        onClick={handleApply}
+                        loading={applying}
+                        disabled={event.status !== "open"}
+                        className="shrink-0"
+                      >
+                        {t("events.apply")}
+                      </Button>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>Optional application note</span>
+                      <span className="tabular-nums">{note.length} / 300</span>
+                    </div>
                   </div>
                 )}
               </div>

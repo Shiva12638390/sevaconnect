@@ -57,7 +57,18 @@ export const KNOWN_CITIES: Record<string, KnownPlace> = {
   kolkata: { lat: 22.5726, lng: 88.3639, label: "Kolkata", city: "Kolkata", pincode: "700001" },
   jaipur: { lat: 26.9124, lng: 75.7873, label: "Jaipur", city: "Jaipur", pincode: "302001" },
   ahmedabad: { lat: 23.0225, lng: 72.5714, label: "Ahmedabad", city: "Ahmedabad", pincode: "380001" },
-  lucknow: { lat: 26.8467, lng: 80.9462, label: "Lucknow", city: "Lucknow", pincode: "226001" }
+  lucknow: { lat: 26.8467, lng: 80.9462, label: "Lucknow", city: "Lucknow", pincode: "226001" },
+  chandigarh: { lat: 30.7333, lng: 76.7794, label: "Chandigarh", city: "Chandigarh", pincode: "160001" },
+  bhopal: { lat: 23.2599, lng: 77.4126, label: "Bhopal", city: "Bhopal", pincode: "462001" },
+  indore: { lat: 22.7196, lng: 75.8577, label: "Indore", city: "Indore", pincode: "452001" },
+  patna: { lat: 25.5941, lng: 85.1376, label: "Patna", city: "Patna", pincode: "800001" },
+  kochi: { lat: 9.9312, lng: 76.2673, label: "Kochi", city: "Kochi", pincode: "682001" },
+  coimbatore: { lat: 11.0168, lng: 76.9558, label: "Coimbatore", city: "Coimbatore", pincode: "641001" },
+  mysuru: { lat: 12.2958, lng: 76.6394, label: "Mysuru", city: "Mysuru", pincode: "570001" },
+  surat: { lat: 21.1702, lng: 72.8311, label: "Surat", city: "Surat", pincode: "395001" },
+  nagpur: { lat: 21.1458, lng: 79.0882, label: "Nagpur", city: "Nagpur", pincode: "440001" },
+  visakhapatnam: { lat: 17.6868, lng: 83.2185, label: "Visakhapatnam", city: "Visakhapatnam", pincode: "530001" },
+  bhubaneswar: { lat: 20.2961, lng: 85.8245, label: "Bhubaneswar", city: "Bhubaneswar", pincode: "751001" }
 };
 
 export const KNOWN_PINCODES: Record<string, KnownPlace> = {
@@ -92,16 +103,143 @@ const PINCODE_PREFIX_CITIES: Record<string, KnownPlace> = {
   "122": KNOWN_CITIES.gurugram,
   "201": KNOWN_CITIES.noida,
   "121": KNOWN_CITIES.faridabad,
-  "400": KNOWN_CITIES.mumbai,
-  "411": KNOWN_CITIES.pune,
-  "560": KNOWN_CITIES.bengaluru,
-  "500": KNOWN_CITIES.hyderabad,
-  "600": KNOWN_CITIES.chennai,
-  "700": KNOWN_CITIES.kolkata,
+  "160": KNOWN_CITIES.chandigarh,
+  "226": KNOWN_CITIES.lucknow,
   "302": KNOWN_CITIES.jaipur,
   "380": KNOWN_CITIES.ahmedabad,
-  "226": KNOWN_CITIES.lucknow
+  "395": KNOWN_CITIES.surat,
+  "400": KNOWN_CITIES.mumbai,
+  "411": KNOWN_CITIES.pune,
+  "440": KNOWN_CITIES.nagpur,
+  "452": KNOWN_CITIES.indore,
+  "462": KNOWN_CITIES.bhopal,
+  "500": KNOWN_CITIES.hyderabad,
+  "530": KNOWN_CITIES.visakhapatnam,
+  "560": KNOWN_CITIES.bengaluru,
+  "570": KNOWN_CITIES.mysuru,
+  "600": KNOWN_CITIES.chennai,
+  "641": KNOWN_CITIES.coimbatore,
+  "682": KNOWN_CITIES.kochi,
+  "700": KNOWN_CITIES.kolkata,
+  "751": KNOWN_CITIES.bhubaneswar,
+  "800": KNOWN_CITIES.patna
 };
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[n];
+}
+
+export function resolvePincodeCitySync(pincode: string): { city: string; lat: number; lng: number; exact: boolean } | null {
+  const clean = (pincode || "").trim();
+  if (!/^[1-9]\d{5}$/.test(clean)) return null;
+  if (KNOWN_PINCODES[clean]) {
+    const p = KNOWN_PINCODES[clean];
+    return { city: p.city, lat: p.lat, lng: p.lng, exact: true };
+  }
+  const prefix = PINCODE_PREFIX_CITIES[clean.slice(0, 3)];
+  if (prefix) {
+    return { city: prefix.city, lat: prefix.lat, lng: prefix.lng, exact: false };
+  }
+  return null;
+}
+
+const CITY_TYPO_ALIASES: Record<string, string> = {
+  banglore: "Bengaluru",
+  bangaluru: "Bengaluru",
+  bengluru: "Bengaluru",
+  benguluru: "Bengaluru",
+  bangalore: "Bengaluru",
+  gurgaon: "Gurugram",
+  gurgoan: "Gurugram",
+  dilli: "New Delhi",
+  dehli: "New Delhi",
+  deli: "New Delhi",
+  mubai: "Mumbai",
+  bombay: "Mumbai",
+  calcutta: "Kolkata",
+  madras: "Chennai",
+  hyderbad: "Hyderabad",
+  hydrabad: "Hyderabad",
+  poona: "Pune",
+  ahemdabad: "Ahmedabad",
+  ahmadabad: "Ahmedabad"
+};
+
+export interface CityVerificationSuggestion {
+  suggestedCity: string;
+  reason: "spelling" | "pincode";
+  message: string;
+}
+
+export function verifyAndSuggestCity(
+  cityInput: string,
+  pincodeInput?: string
+): CityVerificationSuggestion | null {
+  const cleanCity = (cityInput || "").trim();
+  const pinMatch = resolvePincodeCitySync(pincodeInput || "");
+  if (!cleanCity) return null;
+
+  const lower = cleanCity.toLowerCase();
+  const canonicalCities = Array.from(new Set(Object.values(KNOWN_CITIES).map((c) => c.city)));
+
+  if (CITY_TYPO_ALIASES[lower]) {
+    const target = CITY_TYPO_ALIASES[lower];
+    if (target.toLowerCase() !== lower) {
+      return {
+        suggestedCity: target,
+        reason: "spelling",
+        message: `Did you mean ${target}?`
+      };
+    }
+  }
+
+  // Fuzzy edit-distance spelling check against known Indian cities
+  const isExactKnown = canonicalCities.some((c) => c.toLowerCase() === lower) || Boolean(KNOWN_CITIES[lower]);
+  if (!isExactKnown && cleanCity.length >= 3) {
+    let bestCity = "";
+    let bestDist = Infinity;
+    for (const candidate of canonicalCities) {
+      const dist = levenshtein(lower, candidate.toLowerCase());
+      const maxAllowed = candidate.length >= 7 ? 3 : 2;
+      if (dist > 0 && dist <= maxAllowed && dist < bestDist) {
+        bestDist = dist;
+        bestCity = candidate;
+      }
+    }
+    if (bestCity) {
+      return {
+        suggestedCity: bestCity,
+        reason: "spelling",
+        message: `Did you mean ${bestCity}?`
+      };
+    }
+  }
+
+  if (pinMatch) {
+    const normalizedInput = KNOWN_CITIES[lower]?.city || cleanCity;
+    if (normalizedInput.toLowerCase() !== pinMatch.city.toLowerCase()) {
+      return {
+        suggestedCity: pinMatch.city,
+        reason: "pincode",
+        message: `Pincode ${(pincodeInput || "").trim()} matches ${pinMatch.city}. Did you mean ${pinMatch.city}?`
+      };
+    }
+  }
+
+  return null;
+}
 
 const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
 

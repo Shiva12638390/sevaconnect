@@ -4,7 +4,11 @@ import {
   validateAnnouncementForm,
   validateBulkCommunicationForm,
   validateEmergencyCalloutForm,
+  validateEmergencyName,
+  validateEmergencyRelation,
   validateEventForm,
+  validateFullName,
+  validateManualHoursRequestForm,
   validatePassword,
   validatePhone,
   validatePincode,
@@ -59,7 +63,7 @@ test("rejects whitespace-only and oversized inputs on register and profile forms
   assert.ok(badReg.errors.emergencyPhone);
 
   const unicodeProf = validateProfileForm({
-    fullName: "रोहन गुप्ता (Rohan Gupta)",
+    fullName: "प्रिया शर्मा",
     phone: "+91-9810010002",
     city: "New Delhi",
     pincode: "110016",
@@ -67,9 +71,50 @@ test("rejects whitespace-only and oversized inputs on register and profile forms
     skills: ["teaching", "first_aid"],
     languages: ["en", "hi"],
     alertRadiusKm: 25,
-    emergencyPhone: ""
+    emergencyName: "José María D'Souza-Rao",
+    emergencyRelation: "Parent",
+    emergencyPhone: "+91-9810010009"
   });
   assert.equal(unicodeProf.valid, true);
+
+  // Reject lookalike IPA/Cyrillic/Greek, mixed scripts, wrong relation, and oversized values
+  assert.ok(validateFullName("MR-ʂʜιναsнαηкαr"));
+  assert.ok(validateFullName("प्रिया Sharma"));
+  assert.ok(validateFullName("रोहन गुप्ता (Rohan Gupta)"));
+  assert.ok(validateFullName("X".repeat(51)));
+  assert.equal(validateFullName("ಅನನ್ಯಾ ರಾವ್"), null);
+  assert.equal(validateFullName("கார்த்திக்"), null);
+  assert.equal(validateFullName("రాహుల్"), null);
+  assert.ok(validateEmergencyName("MR-ʂʜιναsнαηкαr"));
+  assert.equal(validateEmergencyRelation("Sibling"), null);
+  assert.ok(validateEmergencyRelation("Cousin"));
+
+  const now = Date.now();
+  const futureHours = validateManualHoursRequestForm(
+    {
+      eventId: "ev1",
+      checkIn: new Date(now + 3600_000).toISOString(),
+      checkOut: new Date(now + 7200_000).toISOString(),
+      notes: "Future log"
+    },
+    now
+  );
+  assert.equal(futureHours.valid, false);
+  assert.ok(futureHours.errors.checkIn);
+  assert.ok(futureHours.errors.checkOut);
+
+  const tooLongHours = validateManualHoursRequestForm(
+    {
+      eventId: "ev1",
+      checkIn: new Date(now - 60 * 3600_000).toISOString(),
+      checkOut: new Date(now - 1 * 3600_000).toISOString(),
+      notes: "y".repeat(501)
+    },
+    now
+  );
+  assert.equal(tooLongHours.valid, false);
+  assert.ok(tooLongHours.errors.checkOut);
+  assert.ok(tooLongHours.errors.notes);
 });
 
 test("enforces schedule order and limits for events, shifts, announcements, and callouts", () => {

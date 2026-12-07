@@ -25,7 +25,7 @@ async def test_pydantic_validation_parity_and_rejections(client):
     )
     assert bad_reg.status_code == 422
 
-    # 2. Profile update rejects bad phone & bad pincode, allows Unicode Devanagari name
+    # 2. Profile update rejects bad phone, bad pincode, lookalike/mixed-script names; allows single-script names
     bad_prof = await client.put(
         "/api/volunteers/me",
         json={"pincode": "11001", "phone": "abc123"},
@@ -33,13 +33,48 @@ async def test_pydantic_validation_parity_and_rejections(client):
     )
     assert bad_prof.status_code == 422
 
+    for bad_name in ("MR-ʂʜιναsнαηкαr", "प्रिया Sharma", "P", "X" * 51):
+        bad_name_res = await client.put(
+            "/api/volunteers/me",
+            json={"full_name": bad_name},
+            headers=auth_headers(priya["access_token"]),
+        )
+        assert bad_name_res.status_code == 422, bad_name
+
     ok_prof = await client.put(
         "/api/volunteers/me",
-        json={"full_name": "  प्रिया शर्मा (Priya Sharma)  ", "pincode": "110001", "phone": "+91-9810010001"},
+        json={
+            "full_name": "  प्रिया शर्मा  ",
+            "pincode": "110001",
+            "phone": "+91-9810010001",
+            "emergency_contact": {"name": "José María D'Souza-Rao", "relation": "Parent", "phone": "+91-9810010009"},
+        },
         headers=auth_headers(priya["access_token"]),
     )
     assert ok_prof.status_code == 200
-    assert ok_prof.json()["full_name"] == "प्रिया शर्मा (Priya Sharma)"
+    assert ok_prof.json()["full_name"] == "प्रिया शर्मा"
+
+    # Reject invalid emergency relation, >10 skills, future manual attendance
+    bad_rel = await client.put(
+        "/api/volunteers/me",
+        json={"emergency_contact": {"name": "Asha Sharma", "relation": "Cousin", "phone": "+91-9810010009"}},
+        headers=auth_headers(priya["access_token"]),
+    )
+    assert bad_rel.status_code == 422
+
+    bad_skills = await client.put(
+        "/api/volunteers/me",
+        json={"skills": [f"skill_{i}" for i in range(11)]},
+        headers=auth_headers(priya["access_token"]),
+    )
+    assert bad_skills.status_code == 422
+
+    bad_addr = await client.put(
+        "/api/volunteers/me",
+        json={"address": "A" * 121},
+        headers=auth_headers(priya["access_token"]),
+    )
+    assert bad_addr.status_code == 422
 
     # 3. Event & Shift reject whitespace title, end_at <= start_at, and bad pincode
     now = datetime.now(timezone.utc)
@@ -89,6 +124,31 @@ async def test_pydantic_validation_parity_and_rejections(client):
         headers=auth_headers(admin["access_token"]),
     )
     assert bad_bulk.status_code == 422
+
+    # 5. Manual attendance rejects future check-in/check-out and durations > 48h
+    bad_future_att = await client.post(
+        "/api/attendance/manual",
+        json={
+            "event_id": ev_id,
+            "check_in_at": (now + timedelta(hours=1)).isoformat(),
+            "check_out_at": (now + timedelta(hours=3)).isoformat(),
+            "notes": "Future attempt",
+        },
+        headers=auth_headers(priya["access_token"]),
+    )
+    assert bad_future_att.status_code == 422
+
+    bad_long_att = await client.post(
+        "/api/attendance/manual",
+        json={
+            "event_id": ev_id,
+            "check_in_at": (now - timedelta(hours=60)).isoformat(),
+            "check_out_at": (now - timedelta(hours=1)).isoformat(),
+            "notes": "Over 48 hours",
+        },
+        headers=auth_headers(priya["access_token"]),
+    )
+    assert bad_long_att.status_code == 422
 
 
 @pytest.mark.asyncio

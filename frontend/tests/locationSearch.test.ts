@@ -10,7 +10,9 @@ import {
   isValidLatLng,
   latLngToGeoJsonCoordinates,
   resolveManualLocation,
+  resolvePincodeCitySync,
   reverseGeocodeCoords,
+  verifyAndSuggestCity,
   type FetchLike
 } from "../src/lib/locationSearch.ts";
 
@@ -136,4 +138,11 @@ test("coordinate order conversion between GeoJSON [lng, lat] and Leaflet [lat, l
 
   const initial = buildInitialSearchLocation(null);
   assert.deepEqual(initial, DEFAULT_SEARCH_LOCATION);
+
+  const pinCity = resolvePincodeCitySync("560001");
+  assert.equal(pinCity?.city, "Bengaluru");
+  assert.equal(verifyAndSuggestCity("Bengluru")?.suggestedCity, "Bengaluru");
+  assert.equal(verifyAndSuggestCity("Banglore")?.suggestedCity, "Bengaluru");
+  assert.equal(verifyAndSuggestCity("Mumbai", "560001")?.suggestedCity, "Bengaluru");
+  assert.equal(verifyAndSuggestCity("Bengaluru", "560001"), null);
 });

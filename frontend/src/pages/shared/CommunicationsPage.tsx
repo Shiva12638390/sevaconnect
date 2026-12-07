@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -16,6 +17,8 @@ import { PageHeader } from "../../components/shared/PageHeader";
 import { StatCard } from "../../components/shared/StatCard";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
+import { ChipInput } from "../../components/ui/ChipInput";
+import { FieldLabelWithCounter } from "../../components/ui/FieldMeta";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
@@ -24,11 +27,19 @@ import { Textarea } from "../../components/ui/textarea";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
 import {
+  SUGGESTED_SKILLS,
+  VALIDATION_LIMITS,
   validateAnnouncementForm,
   validateBulkCommunicationForm,
+  validateCity,
   validateEmergencyCalloutForm
 } from "../../lib/validation";
 import { EventItem } from "../../types";
+
+const SKILL_SUGGESTIONS = SUGGESTED_SKILLS.map((s) => ({
+  value: s,
+  label: s.replace(/_/g, " ")
+}));
 
 interface AnnouncementItem {
   id: string;
@@ -94,6 +105,7 @@ export function CommunicationsPage() {
   const { t } = useTranslation();
   const isAdmin = user?.role === "admin";
   const isStaff = user?.role === "admin" || user?.role === "coordinator";
+  const reducedMotion = useReducedMotion();
 
   const [tab, setTab] = useState<"announcements" | "emergency" | "bulk">("announcements");
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
@@ -110,6 +122,7 @@ export function CommunicationsPage() {
   const [annEventId, setAnnEventId] = useState("");
   const [annTargetRole, setAnnTargetRole] = useState("all");
   const [annPinned, setAnnPinned] = useState(false);
+  const [annErrors, setAnnErrors] = useState<Record<string, string>>({});
   const [submittingAnn, setSubmittingAnn] = useState(false);
 
   // Bulk communication state
@@ -120,6 +133,7 @@ export function CommunicationsPage() {
   const [bulkCity, setBulkCity] = useState("");
   const [bulkSkill, setBulkSkill] = useState("");
   const [bulkChannels, setBulkChannels] = useState<string[]>(["in_app", "email"]);
+  const [bulkErrors, setBulkErrors] = useState<Record<string, string>>({});
   const [submittingBulk, setSubmittingBulk] = useState(false);
 
   // Emergency callout composer state
@@ -128,7 +142,8 @@ export function CommunicationsPage() {
   const [emUrgency, setEmUrgency] = useState("critical");
   const [emCity, setEmCity] = useState("New Delhi");
   const [emRadius, setEmRadius] = useState(25);
-  const [emSkills, setEmSkills] = useState("first_aid, logistics");
+  const [emSkills, setEmSkills] = useState<string[]>(["first_aid", "logistics"]);
+  const [emErrors, setEmErrors] = useState<Record<string, string>>({});
   const [submittingEmergency, setSubmittingEmergency] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
 
@@ -178,6 +193,7 @@ export function CommunicationsPage() {
       scope: effectiveScope,
       eventId: annEventId
     });
+    setAnnErrors(check.errors);
     if (!check.valid) {
       setError(check.firstError);
       return;
@@ -199,6 +215,7 @@ export function CommunicationsPage() {
       setAnnTitle("");
       setAnnBody("");
       setAnnPinned(false);
+      setAnnErrors({});
       setNotice("Announcement published.");
       await loadData();
     } catch (err) {
@@ -217,6 +234,7 @@ export function CommunicationsPage() {
       body: bulkBody,
       channels: bulkChannels
     });
+    setBulkErrors(check.errors);
     if (!check.valid) {
       setError(check.firstError);
       return;
@@ -244,6 +262,7 @@ export function CommunicationsPage() {
       );
       setBulkSubject("");
       setBulkBody("");
+      setBulkErrors({});
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bulk send failed.");
     } finally {
@@ -259,8 +278,11 @@ export function CommunicationsPage() {
       title: emTitle,
       message: emMessage,
       urgency: emUrgency,
-      radiusKm: Number(emRadius)
+      city: emCity,
+      radiusKm: Number(emRadius),
+      requiredSkills: emSkills
     });
+    setEmErrors(check.errors);
     if (!check.valid) {
       setError(check.firstError);
       return;
@@ -277,13 +299,11 @@ export function CommunicationsPage() {
           city: emCity.trim(),
           radius_km: Number(emRadius),
           required_skills: emSkills
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean)
         })
       });
       setEmTitle("");
       setEmMessage("");
+      setEmErrors({});
       setNotice(`Emergency call-out broadcast sent to ${created.notified_count} nearby matching volunteer(s).`);
       await loadData();
     } catch (err) {
@@ -350,11 +370,11 @@ export function CommunicationsPage() {
           />
         </div>
 
-        {/* Accessible Tablist */}
+        {/* Accessible Tablist with Sliding Pill Indicator */}
         <div
           role="tablist"
           aria-label="Communication channels"
-          className="inline-flex max-w-full flex-wrap gap-2 rounded-2xl border border-slate-200 bg-slate-100/80 p-1.5 dark:border-slate-800 dark:bg-slate-900/80"
+          className="inline-flex max-w-full flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/90 p-1.5 dark:border-slate-800 dark:bg-slate-900/90"
         >
           <button
             type="button"
@@ -366,14 +386,22 @@ export function CommunicationsPage() {
               setTab("announcements");
               setError("");
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+            className={`relative inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
               tab === "announcements"
-                ? "bg-teal-700 text-white shadow-sm"
+                ? "text-white"
                 : "text-slate-700 hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800"
             }`}
           >
-            <Megaphone className="h-3.5 w-3.5" />
-            Announcements ({formatIndianNumber(announcements.length)})
+            {tab === "announcements" && (
+              <motion.span
+                layoutId={reducedMotion ? undefined : "commsTabIndicator"}
+                transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                className="absolute inset-0 rounded-xl bg-teal-700 shadow-sm"
+                aria-hidden="true"
+              />
+            )}
+            <Megaphone className="relative z-10 h-3.5 w-3.5" />
+            <span className="relative z-10">Announcements ({formatIndianNumber(announcements.length)})</span>
           </button>
 
           <button
@@ -386,14 +414,22 @@ export function CommunicationsPage() {
               setTab("emergency");
               setError("");
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 ${
+            className={`relative inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 ${
               tab === "emergency"
-                ? "bg-rose-700 text-white shadow-sm"
+                ? "text-white"
                 : "text-slate-700 hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800"
             }`}
           >
-            <Radio className="h-3.5 w-3.5" />
-            Emergency Call-Outs ({formatIndianNumber(callouts.length)})
+            {tab === "emergency" && (
+              <motion.span
+                layoutId={reducedMotion ? undefined : "commsTabIndicator"}
+                transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                className="absolute inset-0 rounded-xl bg-rose-700 shadow-sm"
+                aria-hidden="true"
+              />
+            )}
+            <Radio className="relative z-10 h-3.5 w-3.5" />
+            <span className="relative z-10">Emergency Call-Outs ({formatIndianNumber(callouts.length)})</span>
           </button>
 
           {isAdmin && (
@@ -407,14 +443,22 @@ export function CommunicationsPage() {
                 setTab("bulk");
                 setError("");
               }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+              className={`relative inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                 tab === "bulk"
-                  ? "bg-teal-700 text-white shadow-sm"
+                  ? "text-white"
                   : "text-slate-700 hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800"
               }`}
             >
-              <Send className="h-3.5 w-3.5" />
-              Bulk Email / SMS
+              {tab === "bulk" && (
+                <motion.span
+                  layoutId={reducedMotion ? undefined : "commsTabIndicator"}
+                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-teal-700 shadow-sm"
+                  aria-hidden="true"
+                />
+              )}
+              <Send className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">Bulk Email / SMS</span>
             </button>
           )}
         </div>
@@ -512,30 +556,98 @@ export function CommunicationsPage() {
                 <CardContent>
                   <form onSubmit={handleCreateAnnouncement} noValidate className="space-y-4">
                     <div className="space-y-1.5">
-                      <Label htmlFor="ann-title" requiredMark>
-                        Title
-                      </Label>
+                      <FieldLabelWithCounter
+                        htmlFor="ann-title"
+                        label="Title"
+                        requiredMark
+                        current={annTitle.trim().length}
+                        max={VALIDATION_LIMITS.announcementTitleMax}
+                      />
                       <Input
                         id="ann-title"
                         value={annTitle}
-                        maxLength={140}
-                        onChange={(e) => setAnnTitle(e.target.value)}
+                        maxLength={VALIDATION_LIMITS.announcementTitleMax}
+                        error={Boolean(annErrors.title)}
+                        onChange={(e) => {
+                          setAnnTitle(e.target.value);
+                          if (annErrors.title) {
+                            setAnnErrors((p) => ({
+                              ...p,
+                              title:
+                                validateAnnouncementForm({
+                                  title: e.target.value,
+                                  body: annBody,
+                                  scope: isAdmin ? annScope : "event",
+                                  eventId: annEventId
+                                }).errors.title || ""
+                            }));
+                          }
+                        }}
+                        onBlur={() =>
+                          setAnnErrors((p) => ({
+                            ...p,
+                            title:
+                              validateAnnouncementForm({
+                                title: annTitle,
+                                body: annBody,
+                                scope: isAdmin ? annScope : "event",
+                                eventId: annEventId
+                              }).errors.title || ""
+                          }))
+                        }
                         placeholder="Announcement title"
                       />
+                      {annErrors.title && (
+                        <p className="text-[11px] font-medium text-destructive">{annErrors.title}</p>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="ann-body" requiredMark>
-                        Message
-                      </Label>
+                      <FieldLabelWithCounter
+                        htmlFor="ann-body"
+                        label="Message"
+                        requiredMark
+                        current={annBody.trim().length}
+                        max={VALIDATION_LIMITS.announcementBodyMax}
+                      />
                       <Textarea
                         id="ann-body"
                         rows={4}
-                        maxLength={2000}
+                        maxLength={VALIDATION_LIMITS.announcementBodyMax}
+                        error={Boolean(annErrors.body)}
                         value={annBody}
-                        onChange={(e) => setAnnBody(e.target.value)}
+                        onChange={(e) => {
+                          setAnnBody(e.target.value);
+                          if (annErrors.body) {
+                            setAnnErrors((p) => ({
+                              ...p,
+                              body:
+                                validateAnnouncementForm({
+                                  title: annTitle,
+                                  body: e.target.value,
+                                  scope: isAdmin ? annScope : "event",
+                                  eventId: annEventId
+                                }).errors.body || ""
+                            }));
+                          }
+                        }}
+                        onBlur={() =>
+                          setAnnErrors((p) => ({
+                            ...p,
+                            body:
+                              validateAnnouncementForm({
+                                title: annTitle,
+                                body: annBody,
+                                scope: isAdmin ? annScope : "event",
+                                eventId: annEventId
+                              }).errors.body || ""
+                          }))
+                        }
                         placeholder="Write clear instructions for volunteers or coordinators..."
                       />
+                      {annErrors.body && (
+                        <p className="text-[11px] font-medium text-destructive">{annErrors.body}</p>
+                      )}
                     </div>
 
                     {isAdmin && (
@@ -734,30 +846,68 @@ export function CommunicationsPage() {
                 <CardContent>
                   <form onSubmit={handleCreateEmergency} noValidate className="space-y-4">
                     <div className="space-y-1.5">
-                      <Label htmlFor="em-title" requiredMark>
-                        Dispatch Title
-                      </Label>
+                      <FieldLabelWithCounter
+                        htmlFor="em-title"
+                        label="Dispatch Title"
+                        requiredMark
+                        current={emTitle.trim().length}
+                        max={VALIDATION_LIMITS.calloutTitleMax}
+                      />
                       <Input
                         id="em-title"
                         value={emTitle}
-                        maxLength={140}
+                        maxLength={VALIDATION_LIMITS.calloutTitleMax}
+                        error={Boolean(emErrors.title)}
                         onChange={(e) => setEmTitle(e.target.value)}
+                        onBlur={() =>
+                          setEmErrors((p) => ({
+                            ...p,
+                            title:
+                              validateEmergencyCalloutForm({
+                                title: emTitle,
+                                message: emMessage,
+                                urgency: emUrgency,
+                                city: emCity,
+                                radiusKm: Number(emRadius)
+                              }).errors.title || ""
+                          }))
+                        }
                         placeholder="Urgent dispatch title"
                       />
+                      {emErrors.title && <p className="text-[11px] font-medium text-destructive">{emErrors.title}</p>}
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="em-message" requiredMark>
-                        Instructions
-                      </Label>
+                      <FieldLabelWithCounter
+                        htmlFor="em-message"
+                        label="Instructions"
+                        requiredMark
+                        current={emMessage.trim().length}
+                        max={VALIDATION_LIMITS.calloutMessageMax}
+                      />
                       <Textarea
                         id="em-message"
                         rows={3}
-                        maxLength={2000}
+                        maxLength={VALIDATION_LIMITS.calloutMessageMax}
+                        error={Boolean(emErrors.message)}
                         value={emMessage}
                         onChange={(e) => setEmMessage(e.target.value)}
+                        onBlur={() =>
+                          setEmErrors((p) => ({
+                            ...p,
+                            message:
+                              validateEmergencyCalloutForm({
+                                title: emTitle,
+                                message: emMessage,
+                                urgency: emUrgency,
+                                city: emCity,
+                                radiusKm: Number(emRadius)
+                              }).errors.message || ""
+                          }))
+                        }
                         placeholder="Clear action, location, and contact instructions..."
                       />
+                      {emErrors.message && <p className="text-[11px] font-medium text-destructive">{emErrors.message}</p>}
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
@@ -800,26 +950,37 @@ export function CommunicationsPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="em-city" requiredMark>
-                        City or Pincode
-                      </Label>
+                      <FieldLabelWithCounter
+                        htmlFor="em-city"
+                        label="City"
+                        requiredMark
+                        current={emCity.trim().length}
+                        max={VALIDATION_LIMITS.cityMax}
+                      />
                       <Input
                         id="em-city"
+                        maxLength={VALIDATION_LIMITS.cityMax}
+                        error={Boolean(emErrors.city)}
                         value={emCity}
                         onChange={(e) => setEmCity(e.target.value)}
-                        placeholder="City / Pincode (e.g. New Delhi)"
+                        onBlur={() => setEmErrors((p) => ({ ...p, city: validateCity(emCity) || "" }))}
+                        placeholder="City (e.g. New Delhi)"
                       />
+                      {emErrors.city && <p className="text-[11px] font-medium text-destructive">{emErrors.city}</p>}
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label htmlFor="em-skills">Required Skills</Label>
-                      <Input
-                        id="em-skills"
-                        value={emSkills}
-                        onChange={(e) => setEmSkills(e.target.value)}
-                        placeholder="first_aid, logistics"
-                      />
-                    </div>
+                    <ChipInput
+                      id="em-skills"
+                      label="Required Skills"
+                      values={emSkills}
+                      onChange={setEmSkills}
+                      suggestions={SKILL_SUGGESTIONS}
+                      maxItems={VALIDATION_LIMITS.maxSkills}
+                      maxItemLength={VALIDATION_LIMITS.maxSkillLen}
+                      allowCustom
+                      error={emErrors.skills}
+                      onError={(m) => setEmErrors((p) => ({ ...p, skills: m }))}
+                    />
 
                     <Button
                       type="submit"
@@ -945,30 +1106,64 @@ export function CommunicationsPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="bulk-subject" requiredMark>
-                      Subject
-                    </Label>
+                    <FieldLabelWithCounter
+                      htmlFor="bulk-subject"
+                      label="Subject"
+                      requiredMark
+                      current={bulkSubject.trim().length}
+                      max={VALIDATION_LIMITS.bulkSubjectMax}
+                    />
                     <Input
                       id="bulk-subject"
                       value={bulkSubject}
-                      maxLength={160}
+                      maxLength={VALIDATION_LIMITS.bulkSubjectMax}
+                      error={Boolean(bulkErrors.subject)}
                       onChange={(e) => setBulkSubject(e.target.value)}
+                      onBlur={() =>
+                        setBulkErrors((p) => ({
+                          ...p,
+                          subject:
+                            validateBulkCommunicationForm({
+                              subject: bulkSubject,
+                              body: bulkBody,
+                              channels: bulkChannels
+                            }).errors.subject || ""
+                        }))
+                      }
                       placeholder="Message subject"
                     />
+                    {bulkErrors.subject && <p className="text-[11px] font-medium text-destructive">{bulkErrors.subject}</p>}
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="bulk-body" requiredMark>
-                      Message Body
-                    </Label>
+                    <FieldLabelWithCounter
+                      htmlFor="bulk-body"
+                      label="Message Body"
+                      requiredMark
+                      current={bulkBody.trim().length}
+                      max={VALIDATION_LIMITS.bulkBodyMax}
+                    />
                     <Textarea
                       id="bulk-body"
                       rows={4}
-                      maxLength={4000}
+                      maxLength={VALIDATION_LIMITS.bulkBodyMax}
+                      error={Boolean(bulkErrors.body)}
                       value={bulkBody}
                       onChange={(e) => setBulkBody(e.target.value)}
+                      onBlur={() =>
+                        setBulkErrors((p) => ({
+                          ...p,
+                          body:
+                            validateBulkCommunicationForm({
+                              subject: bulkSubject,
+                              body: bulkBody,
+                              channels: bulkChannels
+                            }).errors.body || ""
+                        }))
+                      }
                       placeholder="Write message content..."
                     />
+                    {bulkErrors.body && <p className="text-[11px] font-medium text-destructive">{bulkErrors.body}</p>}
                   </div>
 
                   <Button

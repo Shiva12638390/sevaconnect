@@ -40,12 +40,13 @@ async def test_volunteer_and_admin_pdfs_and_hindi_render(client, test_db):
         )
     ).status_code == 403
 
-    # Give Rohan a Hindi display name briefly to verify bilingual Hindi Devanagari certificate rendering
-    await client.put(
+    # Give Rohan a pure Devanagari Hindi display name briefly to verify bilingual certificate rendering
+    upd_rohan = await client.put(
         "/api/volunteers/me",
-        json={"full_name": "रोहन गुप्ता (Rohan Gupta)"},
+        json={"full_name": "रोहन गुप्ता"},
         headers=auth_headers(rohan["access_token"]),
     )
+    assert upd_rohan.status_code == 200, upd_rohan.text
     cert_res = await client.get(
         f"/api/reports/volunteers/me/certificate/{completed_ev['id']}.pdf",
         headers=auth_headers(rohan["access_token"]),

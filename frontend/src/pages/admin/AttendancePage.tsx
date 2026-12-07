@@ -29,7 +29,13 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { Textarea } from "../../components/ui/textarea";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianDateTime, formatIndianTime } from "../../lib/formatters";
+import { VALIDATION_LIMITS, validateManualHoursRequestForm } from "../../lib/validation";
 import { ApplicationItem, EventItem, User } from "../../types";
+
+function toLocalDatetimeValue(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 interface AttendanceItem {
   id: string;
@@ -60,8 +66,8 @@ interface RosterVolunteer {
   enrolled: boolean;
 }
 
-const MAX_MANUAL_DURATION_HOURS = 48;
-const MAX_NOTES_LENGTH = 500;
+const MAX_MANUAL_DURATION_HOURS = VALIDATION_LIMITS.manualDurationMaxHours;
+const MAX_NOTES_LENGTH = VALIDATION_LIMITS.manualNotesMax;
 
 const STATUS_FILTER_OPTIONS = [
   { value: "all", label: "All Statuses" },
@@ -319,31 +325,20 @@ export function AttendancePage() {
   };
 
   const validateManualForm = (targetEventId: string, requireVolunteer = false): ManualFormErrors => {
-    const errors: ManualFormErrors = {};
-    if (!targetEventId.trim()) {
-      errors.eventId = "Select an event for these hours.";
-    }
-    if (requireVolunteer && !staffVolId.trim()) {
-      errors.volunteerId = "Select a volunteer.";
-    }
-    const startMs = checkIn ? new Date(checkIn).getTime() : NaN;
-    const endMs = checkOut ? new Date(checkOut).getTime() : NaN;
-    if (!checkIn || !Number.isFinite(startMs)) {
-      errors.checkIn = "Enter a valid check-in date and time.";
-    }
-    if (!checkOut || !Number.isFinite(endMs)) {
-      errors.checkOut = "Enter a valid check-out date and time.";
-    } else if (Number.isFinite(startMs)) {
-      if (endMs <= startMs) {
-        errors.checkOut = "Check-out must be after check-in.";
-      } else if (endMs - startMs > MAX_MANUAL_DURATION_HOURS * 60 * 60 * 1000) {
-        errors.checkOut = `A single attendance log cannot exceed ${MAX_MANUAL_DURATION_HOURS} hours.`;
-      }
-    }
-    if (notes.trim().length > MAX_NOTES_LENGTH) {
-      errors.notes = `Notes cannot exceed ${MAX_NOTES_LENGTH} characters.`;
-    }
-    return errors;
+    const check = validateManualHoursRequestForm({
+      eventId: targetEventId,
+      volunteerId: staffVolId,
+      isStaff: requireVolunteer,
+      checkIn,
+      checkOut,
+      notes
+    });
+    return check.errors as ManualFormErrors;
+  };
+
+  const validateSingleManualField = (field: keyof ManualFormErrors, targetEventId: string, requireVolunteer: boolean) => {
+    const all = validateManualForm(targetEventId, requireVolunteer);
+    setFormErrors((prev) => ({ ...prev, [field]: all[field] }));
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -617,7 +612,7 @@ export function AttendancePage() {
                                   type="button"
                                   size="sm"
                                   disabled={isBusy}
-                                  className="bg-amber-600 text-white hover:bg-amber-700"
+                                  className="bg-amber-800 text-white hover:bg-amber-900"
                                   onClick={() => handleStaffMark(staffEventId, vol.id, "checkout")}
                                 >
                                   <LogOut className="h-3.5 w-3.5" />
@@ -639,7 +634,7 @@ export function AttendancePage() {
                                     type="button"
                                     size="sm"
                                     disabled={isBusy}
-                                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                    className="bg-emerald-700 text-white hover:bg-emerald-800"
                                     onClick={() => handleStaffMark(staffEventId, vol.id, "present")}
                                   >
                                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -693,15 +688,18 @@ export function AttendancePage() {
                           <Input
                             id="staff-check-in"
                             type="datetime-local"
+                            max={toLocalDatetimeValue(new Date())}
                             value={checkIn}
                             error={Boolean(formErrors.checkIn)}
+                            className="font-mono text-xs"
                             onChange={(e) => {
                               setCheckIn(e.target.value);
                               setFormErrors((prev) => ({ ...prev, checkIn: undefined, checkOut: undefined }));
                             }}
+                            onBlur={() => validateSingleManualField("checkIn", staffEventId, true)}
                           />
                           {formErrors.checkIn && (
-                            <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.checkIn}</p>
+                            <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkIn}</p>
                           )}
                         </div>
                         <div className="space-y-1.5">
@@ -711,29 +709,44 @@ export function AttendancePage() {
                           <Input
                             id="staff-check-out"
                             type="datetime-local"
+                            max={toLocalDatetimeValue(new Date())}
                             value={checkOut}
                             error={Boolean(formErrors.checkOut)}
+                            className="font-mono text-xs"
                             onChange={(e) => {
                               setCheckOut(e.target.value);
                               setFormErrors((prev) => ({ ...prev, checkOut: undefined }));
                             }}
+                            onBlur={() => validateSingleManualField("checkOut", staffEventId, true)}
                           />
                           {formErrors.checkOut && (
-                            <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.checkOut}</p>
+                            <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkOut}</p>
                           )}
                         </div>
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="staff-notes">Field Notes (optional)</Label>
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor="staff-notes">Field Notes (optional)</Label>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {notes.length}/{MAX_NOTES_LENGTH}
+                          </span>
+                        </div>
                         <Textarea
                           id="staff-notes"
                           rows={2}
                           maxLength={MAX_NOTES_LENGTH}
                           value={notes}
                           error={Boolean(formErrors.notes)}
-                          onChange={(e) => setNotes(e.target.value)}
+                          onChange={(e) => {
+                            setNotes(e.target.value);
+                            setFormErrors((prev) => ({ ...prev, notes: undefined }));
+                          }}
+                          onBlur={() => validateSingleManualField("notes", staffEventId, true)}
                           placeholder="Verified attendance note..."
                         />
+                        {formErrors.notes && (
+                          <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.notes}</p>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="text-xs text-slate-500">
@@ -803,14 +816,17 @@ export function AttendancePage() {
                     <Input
                       id="attendance-check-in"
                       type="datetime-local"
+                      max={toLocalDatetimeValue(new Date())}
                       value={checkIn}
                       error={Boolean(formErrors.checkIn)}
+                      className="font-mono text-xs"
                       onChange={(e) => {
                         setCheckIn(e.target.value);
                         setFormErrors((prev) => ({ ...prev, checkIn: undefined, checkOut: undefined }));
                       }}
+                      onBlur={() => validateSingleManualField("checkIn", evId, false)}
                     />
-                    {formErrors.checkIn && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.checkIn}</p>}
+                    {formErrors.checkIn && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkIn}</p>}
                   </div>
 
                   <div className="space-y-1.5">
@@ -820,21 +836,24 @@ export function AttendancePage() {
                     <Input
                       id="attendance-check-out"
                       type="datetime-local"
+                      max={toLocalDatetimeValue(new Date())}
                       value={checkOut}
                       error={Boolean(formErrors.checkOut)}
+                      className="font-mono text-xs"
                       onChange={(e) => {
                         setCheckOut(e.target.value);
                         setFormErrors((prev) => ({ ...prev, checkOut: undefined }));
                       }}
+                      onBlur={() => validateSingleManualField("checkOut", evId, false)}
                     />
-                    {formErrors.checkOut && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.checkOut}</p>}
+                    {formErrors.checkOut && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkOut}</p>}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <Label htmlFor="attendance-notes">Field Notes (optional)</Label>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                       {notes.length}/{MAX_NOTES_LENGTH}
                     </span>
                   </div>
@@ -848,9 +867,10 @@ export function AttendancePage() {
                       setNotes(e.target.value);
                       setFormErrors((prev) => ({ ...prev, notes: undefined }));
                     }}
+                    onBlur={() => validateSingleManualField("notes", evId, false)}
                     placeholder="Notes (e.g. Coordinator confirmed registration desk duty)"
                   />
-                  {formErrors.notes && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.notes}</p>}
+                  {formErrors.notes && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.notes}</p>}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -861,7 +881,7 @@ export function AttendancePage() {
                         Estimated duration: {estimatedDuration} hrs
                       </span>
                     ) : (
-                      "Check-out must be after check-in (max 48 hours)."
+                      "Check-out must be after check-in (max 48 hours, past/current dates only)."
                     )}
                   </div>
                   <Button type="submit" loading={submitting} disabled={events.length === 0}>
@@ -1001,7 +1021,7 @@ export function AttendancePage() {
                                   type="button"
                                   size="sm"
                                   disabled={markingVolId === att.volunteer_id}
-                                  className="flex-1 bg-amber-600 text-white hover:bg-amber-700"
+                                  className="flex-1 bg-amber-800 text-white hover:bg-amber-900"
                                   onClick={() => handleStaffMark(att.event_id, att.volunteer_id, "checkout")}
                                 >
                                   <LogOut className="h-3.5 w-3.5" />
@@ -1012,7 +1032,7 @@ export function AttendancePage() {
                                 type="button"
                                 size="sm"
                                 disabled={isRowBusy}
-                                className="flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
+                                className="flex-1 bg-emerald-700 text-white hover:bg-emerald-800"
                                 onClick={() => submitReview(att.id, "approved")}
                               >
                                 Approve
@@ -1174,7 +1194,7 @@ export function AttendancePage() {
                                       type="button"
                                       size="sm"
                                       disabled={markingVolId === att.volunteer_id}
-                                      className="bg-amber-600 text-white hover:bg-amber-700"
+                                      className="bg-amber-800 text-white hover:bg-amber-900"
                                       onClick={() => handleStaffMark(att.event_id, att.volunteer_id, "checkout")}
                                     >
                                       Check Out
@@ -1184,7 +1204,7 @@ export function AttendancePage() {
                                     type="button"
                                     size="sm"
                                     disabled={isRowBusy}
-                                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                    className="bg-emerald-700 text-white hover:bg-emerald-800"
                                     onClick={() => submitReview(att.id, "approved")}
                                   >
                                     Approve

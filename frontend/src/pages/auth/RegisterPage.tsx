@@ -6,23 +6,39 @@ import { apiFetch, ApiError } from "../../api/client";
 import { PageTransition } from "../../components/motion/MotionPrimitives";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
+import { ChipInput } from "../../components/ui/ChipInput";
+import { CityPincodeFields } from "../../components/ui/CityPincodeFields";
+import { FieldLabelWithCounter } from "../../components/ui/FieldMeta";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { useAuth } from "../../contexts/AuthContext";
-import { validateRegisterForm } from "../../lib/validation";
+import {
+  EMERGENCY_RELATIONS,
+  LANGUAGE_OPTIONS,
+  parseAndValidateTagList,
+  SUGGESTED_SKILLS,
+  VALIDATION_LIMITS,
+  validateAddress,
+  validateCity,
+  validateEmail,
+  validateEmergencyName,
+  validateEmergencyRelation,
+  validateFullName,
+  validatePassword,
+  validatePhone,
+  validatePincode,
+  validateRegisterForm
+} from "../../lib/validation";
 
-const SKILL_OPTIONS = [
-  "teaching",
-  "first_aid",
-  "medical",
-  "logistics",
-  "driving",
-  "cooking",
-  "food_distribution",
-  "environment",
-  "counseling",
-  "it_support",
-  "translation"
+const SKILL_SUGGESTIONS = SUGGESTED_SKILLS.map((s) => ({
+  value: s,
+  label: s.replace(/_/g, " ")
+}));
+
+const RELATION_OPTIONS = [
+  { value: "", label: "Select relation (optional)" },
+  ...EMERGENCY_RELATIONS.map((rel) => ({ value: rel, label: rel }))
 ];
 
 const DAY_OPTIONS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -40,6 +56,8 @@ export function RegisterPage() {
   const cityId = useId();
   const pincodeId = useId();
   const addressId = useId();
+  const skillsId = useId();
+  const langsId = useId();
   const emNameId = useId();
   const emRelId = useId();
   const emPhoneId = useId();
@@ -55,7 +73,7 @@ export function RegisterPage() {
   const [pincode, setPincode] = useState("110001");
   const [address, setAddress] = useState("");
   const [skills, setSkills] = useState<string[]>(["teaching"]);
-  const [languages] = useState<string[]>(["en", "hi"]);
+  const [languages, setLanguages] = useState<string[]>(["en", "hi"]);
   const [days, setDays] = useState<string[]>(["sat", "sun"]);
   const [slots, setSlots] = useState<string[]>(["morning"]);
   const [emergencyName, setEmergencyName] = useState("");
@@ -71,10 +89,16 @@ export function RegisterPage() {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
   };
 
-  const clearFieldError = (key: string) => {
-    if (fieldErrors[key]) {
-      setFieldErrors((prev) => ({ ...prev, [key]: "" }));
-    }
+  const setFieldError = (key: string, msg: string | null) => {
+    setFieldErrors((prev) => {
+      if (!msg) {
+        if (!prev[key]) return prev;
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      }
+      return { ...prev, [key]: msg };
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -88,6 +112,10 @@ export function RegisterPage() {
       city,
       pincode,
       address,
+      skills,
+      languages,
+      emergencyName,
+      emergencyRelation,
       emergencyPhone,
       acceptedTerms
     });
@@ -171,23 +199,31 @@ export function RegisterPage() {
 
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">
                   <div className="min-w-0">
-                    <Label htmlFor={fullNameId} requiredMark>
-                      Full Name
-                    </Label>
+                    <FieldLabelWithCounter
+                      htmlFor={fullNameId}
+                      label="Full Name"
+                      requiredMark
+                      current={fullName.trim().length}
+                      max={VALIDATION_LIMITS.fullNameMax}
+                    />
                     <Input
                       id={fullNameId}
                       required
+                      maxLength={VALIDATION_LIMITS.fullNameMax}
                       autoComplete="name"
                       error={Boolean(fieldErrors.fullName)}
                       value={fullName}
                       onChange={(e) => {
                         setFullName(e.target.value);
-                        clearFieldError("fullName");
+                        if (fieldErrors.fullName) setFieldError("fullName", validateFullName(e.target.value));
                       }}
+                      onBlur={() => setFieldError("fullName", validateFullName(fullName))}
                       placeholder="Aarav Desai"
                     />
                     {fieldErrors.fullName && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.fullName}</p>
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.fullName}
+                      </p>
                     )}
                   </div>
 
@@ -205,12 +241,15 @@ export function RegisterPage() {
                       value={email}
                       onChange={(e) => {
                         setEmail(e.target.value);
-                        clearFieldError("email");
+                        if (fieldErrors.email) setFieldError("email", validateEmail(e.target.value));
                       }}
+                      onBlur={() => setFieldError("email", validateEmail(email))}
                       placeholder="aarav@example.org"
                     />
                     {fieldErrors.email && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.email}</p>
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.email}
+                      </p>
                     )}
                   </div>
 
@@ -224,12 +263,14 @@ export function RegisterPage() {
                         type={showPassword ? "text" : "password"}
                         autoComplete="new-password"
                         required
+                        maxLength={VALIDATION_LIMITS.passwordMax}
                         error={Boolean(fieldErrors.password)}
                         value={password}
                         onChange={(e) => {
                           setPassword(e.target.value);
-                          clearFieldError("password");
+                          if (fieldErrors.password) setFieldError("password", validatePassword(e.target.value));
                         }}
+                        onBlur={() => setFieldError("password", validatePassword(password))}
                         className="pr-11"
                       />
                       <button
@@ -242,7 +283,9 @@ export function RegisterPage() {
                       </button>
                     </div>
                     {fieldErrors.password && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.password}</p>
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.password}
+                      </p>
                     )}
                   </div>
 
@@ -252,16 +295,20 @@ export function RegisterPage() {
                       id={phoneId}
                       type="tel"
                       autoComplete="tel"
+                      maxLength={25}
                       error={Boolean(fieldErrors.phone)}
                       value={phone}
                       onChange={(e) => {
                         setPhone(e.target.value);
-                        clearFieldError("phone");
+                        if (fieldErrors.phone) setFieldError("phone", validatePhone(e.target.value, "Phone"));
                       }}
+                      onBlur={() => setFieldError("phone", validatePhone(phone, "Phone"))}
                       placeholder="+91-9810010001"
                     />
                     {fieldErrors.phone && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.phone}</p>
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.phone}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -273,88 +320,100 @@ export function RegisterPage() {
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-secondary font-mono text-[11px] text-primary">
                     02
                   </span>
-                  <span>Location &amp; Skills</span>
+                  <span>Location, Skills &amp; Languages</span>
                 </div>
 
-                <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <Label htmlFor={cityId}>City</Label>
-                    <Input
-                      id={cityId}
-                      autoComplete="address-level2"
-                      error={Boolean(fieldErrors.city)}
-                      value={city}
-                      onChange={(e) => {
-                        setCity(e.target.value);
-                        clearFieldError("city");
-                      }}
-                    />
-                    {fieldErrors.city && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.city}</p>
-                    )}
-                  </div>
-
-                  <div className="min-w-0">
-                    <Label htmlFor={pincodeId}>Pincode (6 digits)</Label>
-                    <Input
-                      id={pincodeId}
-                      inputMode="numeric"
-                      autoComplete="postal-code"
-                      spellCheck={false}
-                      error={Boolean(fieldErrors.pincode)}
-                      value={pincode}
-                      onChange={(e) => {
-                        setPincode(e.target.value);
-                        clearFieldError("pincode");
-                      }}
-                      placeholder="110001"
-                    />
-                    {fieldErrors.pincode && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.pincode}</p>
-                    )}
-                  </div>
-                </div>
+                <CityPincodeFields
+                  cityId={cityId}
+                  pincodeId={pincodeId}
+                  city={city}
+                  pincode={pincode}
+                  cityError={fieldErrors.city}
+                  pincodeError={fieldErrors.pincode}
+                  onCityChange={(val) => {
+                    setCity(val);
+                    if (fieldErrors.city) setFieldError("city", validateCity(val));
+                  }}
+                  onPincodeChange={(val) => {
+                    setPincode(val);
+                    if (fieldErrors.pincode) setFieldError("pincode", validatePincode(val));
+                  }}
+                  onCityBlur={() => setFieldError("city", validateCity(city))}
+                  onPincodeBlur={() => setFieldError("pincode", validatePincode(pincode))}
+                />
 
                 <div className="min-w-0">
-                  <Label htmlFor={addressId}>Address</Label>
+                  <FieldLabelWithCounter
+                    htmlFor={addressId}
+                    label="Address"
+                    current={address.trim().length}
+                    max={VALIDATION_LIMITS.addressMax}
+                  />
                   <Input
                     id={addressId}
                     autoComplete="street-address"
+                    maxLength={VALIDATION_LIMITS.addressMax}
                     error={Boolean(fieldErrors.address)}
                     value={address}
                     onChange={(e) => {
                       setAddress(e.target.value);
-                      clearFieldError("address");
+                      if (fieldErrors.address) setFieldError("address", validateAddress(e.target.value));
                     }}
+                    onBlur={() => setFieldError("address", validateAddress(address))}
+                    placeholder="Street, locality, or landmark"
                   />
                   {fieldErrors.address && (
-                    <p className="mt-1 text-[11px] text-destructive">{fieldErrors.address}</p>
+                    <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                      {fieldErrors.address}
+                    </p>
                   )}
                 </div>
 
-                <div>
-                  <Label>Skills</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {SKILL_OPTIONS.map((sk) => {
-                      const active = skills.includes(sk);
-                      return (
-                        <button
-                          key={sk}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleItem(skills, sk, setSkills)}
-                          className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-medium capitalize transition-colors ${
-                            active
-                              ? "bg-primary text-primary-foreground shadow-sm"
-                              : "border border-border bg-card text-foreground/80 hover:bg-muted"
-                          }`}
-                        >
-                          {sk.replace(/_/g, " ")}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <ChipInput
+                  id={skillsId}
+                  label="Skills"
+                  values={skills}
+                  onChange={(next) => {
+                    setSkills(next);
+                    const res = parseAndValidateTagList(
+                      next,
+                      "skills",
+                      VALIDATION_LIMITS.maxSkills,
+                      VALIDATION_LIMITS.maxSkillLen
+                    );
+                    setFieldError("skills", res.error);
+                  }}
+                  suggestions={SKILL_SUGGESTIONS}
+                  maxItems={VALIDATION_LIMITS.maxSkills}
+                  maxItemLength={VALIDATION_LIMITS.maxSkillLen}
+                  allowCustom
+                  placeholder="Type a skill (max 30 chars) and press Enter"
+                  error={fieldErrors.skills}
+                  onError={(msg) => setFieldError("skills", msg)}
+                />
+
+                <ChipInput
+                  id={langsId}
+                  label="Spoken Languages"
+                  values={languages}
+                  onChange={(next) => {
+                    setLanguages(next);
+                    const res = parseAndValidateTagList(
+                      next,
+                      "languages",
+                      VALIDATION_LIMITS.maxLanguages,
+                      VALIDATION_LIMITS.maxLanguageLen
+                    );
+                    setFieldError("languages", res.error);
+                  }}
+                  suggestions={LANGUAGE_OPTIONS}
+                  maxItems={VALIDATION_LIMITS.maxLanguages}
+                  maxItemLength={VALIDATION_LIMITS.maxLanguageLen}
+                  allowCustom={false}
+                  error={fieldErrors.languages}
+                  onError={(msg) => setFieldError("languages", msg)}
+                  helperText="Select one or more languages you can coordinate in."
+                />
               </section>
 
               {/* Section 3: Availability & Safety */}
@@ -380,7 +439,7 @@ export function RegisterPage() {
                             onClick={() => toggleItem(days, d, setDays)}
                             className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold uppercase transition-colors ${
                               active
-                                ? "bg-primary text-primary-foreground"
+                                ? "bg-teal-700 text-white shadow-sm"
                                 : "border border-border bg-card text-foreground/80 hover:bg-muted"
                             }`}
                           >
@@ -403,7 +462,7 @@ export function RegisterPage() {
                             onClick={() => toggleItem(slots, sl, setSlots)}
                             className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold capitalize transition-colors ${
                               active
-                                ? "bg-primary text-primary-foreground"
+                                ? "bg-teal-700 text-white shadow-sm"
                                 : "border border-border bg-card text-foreground/80 hover:bg-muted"
                             }`}
                           >
@@ -417,35 +476,83 @@ export function RegisterPage() {
 
                 <div className="grid min-w-0 gap-4 sm:grid-cols-3">
                   <div className="min-w-0">
-                    <Label htmlFor={emNameId}>Emergency Contact</Label>
+                    <FieldLabelWithCounter
+                      htmlFor={emNameId}
+                      label="Emergency Contact"
+                      current={emergencyName.trim().length}
+                      max={VALIDATION_LIMITS.fullNameMax}
+                    />
                     <Input
                       id={emNameId}
+                      maxLength={VALIDATION_LIMITS.fullNameMax}
+                      error={Boolean(fieldErrors.emergencyName)}
                       value={emergencyName}
-                      onChange={(e) => setEmergencyName(e.target.value)}
+                      onChange={(e) => {
+                        setEmergencyName(e.target.value);
+                        if (fieldErrors.emergencyName) {
+                          setFieldError("emergencyName", validateEmergencyName(e.target.value));
+                        }
+                      }}
+                      onBlur={() => setFieldError("emergencyName", validateEmergencyName(emergencyName))}
+                      placeholder="Sunita Desai"
                     />
+                    {fieldErrors.emergencyName && (
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.emergencyName}
+                      </p>
+                    )}
                   </div>
+
                   <div className="min-w-0">
                     <Label htmlFor={emRelId}>Relationship</Label>
-                    <Input
-                      id={emRelId}
+                    <Select
+                      items={RELATION_OPTIONS}
                       value={emergencyRelation}
-                      onChange={(e) => setEmergencyRelation(e.target.value)}
-                    />
+                      onValueChange={(val) => {
+                        const next = val ?? "";
+                        setEmergencyRelation(next);
+                        setFieldError("emergencyRelation", validateEmergencyRelation(next));
+                      }}
+                    >
+                      <SelectTrigger id={emRelId} aria-label="Emergency contact relationship">
+                        <SelectValue placeholder="Select relation" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {RELATION_OPTIONS.map((item) => (
+                          <SelectItem key={item.value || "none"} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {fieldErrors.emergencyRelation && (
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.emergencyRelation}
+                      </p>
+                    )}
                   </div>
+
                   <div className="min-w-0">
                     <Label htmlFor={emPhoneId}>Emergency Phone</Label>
                     <Input
                       id={emPhoneId}
                       type="tel"
+                      maxLength={25}
                       error={Boolean(fieldErrors.emergencyPhone)}
                       value={emergencyPhone}
                       onChange={(e) => {
                         setEmergencyPhone(e.target.value);
-                        clearFieldError("emergencyPhone");
+                        if (fieldErrors.emergencyPhone) {
+                          setFieldError("emergencyPhone", validatePhone(e.target.value, "Emergency phone"));
+                        }
                       }}
+                      onBlur={() => setFieldError("emergencyPhone", validatePhone(emergencyPhone, "Emergency phone"))}
+                      placeholder="+91-9810010002"
                     />
                     {fieldErrors.emergencyPhone && (
-                      <p className="mt-1 text-[11px] text-destructive">{fieldErrors.emergencyPhone}</p>
+                      <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                        {fieldErrors.emergencyPhone}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -474,7 +581,7 @@ export function RegisterPage() {
                       checked={acceptedTerms}
                       onChange={(e) => {
                         setAcceptedTerms(e.target.checked);
-                        clearFieldError("acceptedTerms");
+                        if (e.target.checked) setFieldError("acceptedTerms", null);
                       }}
                       className="mt-0.5 h-4 w-4 shrink-0 rounded border-input text-primary focus:ring-2 focus:ring-ring"
                     />

@@ -14,7 +14,7 @@ import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
-import { validateEmail } from "../../lib/validation";
+import { validateCity, validateEmail, validateFullName, VALIDATION_LIMITS } from "../../lib/validation";
 import { User } from "../../types";
 
 const STATUS_FILTER_OPTIONS = [
@@ -60,6 +60,7 @@ export function AdminVolunteersPage() {
   const [coordEmail, setCoordEmail] = useState("");
   const [coordName, setCoordName] = useState("");
   const [coordCity, setCoordCity] = useState("");
+  const [coordErrors, setCoordErrors] = useState<{ email?: string; fullName?: string; city?: string }>({});
   const [provisioning, setProvisioning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -160,21 +161,20 @@ export function AdminVolunteersPage() {
     setErr("");
     setMsg("");
 
+    const nextErrs: { email?: string; fullName?: string; city?: string } = {};
     const emailErr = validateEmail(coordEmail);
-    if (emailErr) {
-      setErr(emailErr);
+    if (emailErr) nextErrs.email = emailErr;
+    const nameErr = validateFullName(coordName, { allowEmpty: true });
+    if (nameErr) nextErrs.fullName = nameErr;
+    const cityErr = validateCity(coordCity);
+    if (cityErr) nextErrs.city = cityErr;
+    setCoordErrors(nextErrs);
+    if (nextErrs.email || nextErrs.fullName || nextErrs.city) {
+      setErr(nextErrs.email || nextErrs.fullName || nextErrs.city || "Invalid coordinator input.");
       return;
     }
     const cleanName = coordName.trim();
     const cleanCity = coordCity.trim();
-    if (cleanName && cleanName.length < 2) {
-      setErr("Coordinator name must be at least 2 characters.");
-      return;
-    }
-    if (cleanCity && cleanCity.length < 2) {
-      setErr("City must be at least 2 characters.");
-      return;
-    }
 
     setProvisioning(true);
     try {
@@ -305,30 +305,54 @@ export function AdminVolunteersPage() {
                     autoComplete="email"
                     spellCheck={false}
                     required
+                    error={Boolean(coordErrors.email)}
                     value={coordEmail}
-                    onChange={(e) => setCoordEmail(e.target.value)}
+                    onChange={(e) => {
+                      setCoordEmail(e.target.value);
+                      if (coordErrors.email) setCoordErrors((p) => ({ ...p, email: validateEmail(e.target.value) || undefined }));
+                    }}
+                    onBlur={() => setCoordErrors((p) => ({ ...p, email: validateEmail(coordEmail) || undefined }))}
                     placeholder="coordinator@gmail.com"
                   />
+                  {coordErrors.email && <p className="mt-1 text-[11px] font-medium text-destructive">{coordErrors.email}</p>}
                 </div>
                 <div className="min-w-0 sm:col-span-3">
-                  <Label htmlFor={coordNameId}>Full Name (Optional)</Label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <Label htmlFor={coordNameId} className="mb-0 truncate">Full Name (Optional)</Label>
+                    <span className="font-mono text-[11px] text-muted-foreground">{coordName.trim().length}/{VALIDATION_LIMITS.fullNameMax}</span>
+                  </div>
                   <Input
                     id={coordNameId}
-                    maxLength={120}
+                    maxLength={VALIDATION_LIMITS.fullNameMax}
+                    error={Boolean(coordErrors.fullName)}
                     value={coordName}
-                    onChange={(e) => setCoordName(e.target.value)}
+                    onChange={(e) => {
+                      setCoordName(e.target.value);
+                      if (coordErrors.fullName) setCoordErrors((p) => ({ ...p, fullName: validateFullName(e.target.value, { allowEmpty: true }) || undefined }));
+                    }}
+                    onBlur={() => setCoordErrors((p) => ({ ...p, fullName: validateFullName(coordName, { allowEmpty: true }) || undefined }))}
                     placeholder="Full name"
                   />
+                  {coordErrors.fullName && <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">{coordErrors.fullName}</p>}
                 </div>
                 <div className="min-w-0 sm:col-span-2">
-                  <Label htmlFor={coordCityId}>City (Optional)</Label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <Label htmlFor={coordCityId} className="mb-0 truncate">City (Optional)</Label>
+                    <span className="font-mono text-[11px] text-muted-foreground">{coordCity.trim().length}/{VALIDATION_LIMITS.cityMax}</span>
+                  </div>
                   <Input
                     id={coordCityId}
-                    maxLength={80}
+                    maxLength={VALIDATION_LIMITS.cityMax}
+                    error={Boolean(coordErrors.city)}
                     value={coordCity}
-                    onChange={(e) => setCoordCity(e.target.value)}
+                    onChange={(e) => {
+                      setCoordCity(e.target.value);
+                      if (coordErrors.city) setCoordErrors((p) => ({ ...p, city: validateCity(e.target.value) || undefined }));
+                    }}
+                    onBlur={() => setCoordErrors((p) => ({ ...p, city: validateCity(coordCity) || undefined }))}
                     placeholder="Bengaluru"
                   />
+                  {coordErrors.city && <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">{coordErrors.city}</p>}
                 </div>
                 <div className="sm:col-span-2">
                   <Button type="submit" loading={provisioning} className="w-full">
@@ -534,7 +558,7 @@ export function AdminVolunteersPage() {
                                 type="button"
                                 size="sm"
                                 disabled={isRowBusy}
-                                className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                className="bg-emerald-700 text-white hover:bg-emerald-800"
                                 onClick={() => updateStatus(v.id, "approved")}
                               >
                                 Approve
@@ -693,7 +717,7 @@ export function AdminVolunteersPage() {
                                     type="button"
                                     size="sm"
                                     disabled={isRowBusy}
-                                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                    className="bg-emerald-700 text-white hover:bg-emerald-800"
                                     onClick={() => updateStatus(v.id, "approved")}
                                   >
                                     Approve

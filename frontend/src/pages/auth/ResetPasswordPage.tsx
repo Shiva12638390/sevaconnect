@@ -101,6 +101,10 @@ export function ResetPasswordPage() {
                     setToken(e.target.value);
                     if (fieldErrors.token) setFieldErrors((p) => ({ ...p, token: "" }));
                   }}
+                  onBlur={() => {
+                    const check = validateResetPasswordForm(token, newPassword);
+                    setFieldErrors((p) => ({ ...p, token: check.errors.token || "" }));
+                  }}
                   className="font-mono text-xs"
                 />
                 {fieldErrors.token && (
@@ -123,6 +127,10 @@ export function ResetPasswordPage() {
                     onChange={(e) => {
                       setNewPassword(e.target.value);
                       if (fieldErrors.newPassword) setFieldErrors((p) => ({ ...p, newPassword: "" }));
+                    }}
+                    onBlur={() => {
+                      const check = validateResetPasswordForm(token, newPassword);
+                      setFieldErrors((p) => ({ ...p, newPassword: check.errors.newPassword || "" }));
                     }}
                     className="pr-11"
                   />

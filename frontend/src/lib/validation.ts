@@ -1,15 +1,17 @@
 export const VALIDATION_LIMITS = {
   fullNameMin: 2,
-  fullNameMax: 120,
+  fullNameMax: 50,
   passwordMin: 8,
   passwordMax: 128,
   pinMin: 6,
   pinMax: 12,
   cityMin: 2,
-  cityMax: 80,
+  cityMax: 40,
   addressMin: 3,
-  addressMax: 240,
+  addressMax: 120,
   bioMax: 500,
+  manualNotesMax: 500,
+  manualDurationMaxHours: 48,
   eventTitleMin: 3,
   eventTitleMax: 160,
   eventDescMin: 10,
@@ -32,9 +34,47 @@ export const VALIDATION_LIMITS = {
   bulkSubjectMax: 160,
   bulkBodyMin: 5,
   bulkBodyMax: 5000,
-  maxListItems: 25,
-  maxListItemLen: 50
+  maxSkills: 10,
+  maxSkillLen: 30,
+  maxLanguages: 10,
+  maxLanguageLen: 30,
+  maxListItems: 10,
+  maxListItemLen: 30
 } as const;
+
+export const EMERGENCY_RELATIONS = ["Parent", "Spouse", "Sibling", "Friend", "Other"] as const;
+export type EmergencyRelation = (typeof EMERGENCY_RELATIONS)[number];
+
+export const SUGGESTED_SKILLS = [
+  "teaching",
+  "first_aid",
+  "medical",
+  "logistics",
+  "driving",
+  "cooking",
+  "food_distribution",
+  "environment",
+  "counseling",
+  "it_support",
+  "translation",
+  "elder_care",
+  "disaster_relief"
+] as const;
+
+export const LANGUAGE_OPTIONS = [
+  { value: "en", label: "English" },
+  { value: "hi", label: "Hindi" },
+  { value: "kn", label: "Kannada" },
+  { value: "ta", label: "Tamil" },
+  { value: "te", label: "Telugu" },
+  { value: "mr", label: "Marathi" },
+  { value: "bn", label: "Bengali" },
+  { value: "gu", label: "Gujarati" },
+  { value: "ml", label: "Malayalam" },
+  { value: "pa", label: "Punjabi" },
+  { value: "or", label: "Odia" },
+  { value: "ur", label: "Urdu" }
+] as const;
 
 export const INDIAN_PINCODE_REGEX = /^[1-9]\d{5}$/;
 export const QR_PIN_REGEX = /^\d{6,12}$/;
@@ -54,6 +94,77 @@ function buildResult(errors: Record<string, string>): ValidationResult {
     errors,
     firstError: keys.length > 0 ? errors[keys[0]] : ""
   };
+}
+
+export function normalizeText(value: string): string {
+  return (value || "").normalize("NFKC").replace(/\s+/g, " ").trim();
+}
+
+function detectAllowedScript(ch: string): string | null {
+  const cp = ch.codePointAt(0);
+  if (cp === undefined) return null;
+  if (!/[\p{L}\p{M}]/u.test(ch)) return null;
+
+  // Latin letters: Basic Latin, Latin-1 Supplement letters, Latin Extended-A, standard diacritic marks (excludes IPA/phonetic lookalikes)
+  if (
+    (cp >= 0x0041 && cp <= 0x005a) ||
+    (cp >= 0x0061 && cp <= 0x007a) ||
+    (cp >= 0x00c0 && cp <= 0x00d6) ||
+    (cp >= 0x00d8 && cp <= 0x00f6) ||
+    (cp >= 0x00f8 && cp <= 0x00ff) ||
+    (cp >= 0x0100 && cp <= 0x017f) ||
+    (cp >= 0x0300 && cp <= 0x036f)
+  ) {
+    return "latin";
+  }
+  if ((cp >= 0x0900 && cp <= 0x0963) || (cp >= 0x0971 && cp <= 0x097f)) return "devanagari";
+  if ((cp >= 0x0980 && cp <= 0x09e3) || (cp >= 0x09ea && cp <= 0x09ff)) return "bengali";
+  if ((cp >= 0x0a00 && cp <= 0x0a65) || (cp >= 0x0a70 && cp <= 0x0a7f)) return "gurmukhi";
+  if ((cp >= 0x0a80 && cp <= 0x0ae5) || (cp >= 0x0af0 && cp <= 0x0aff)) return "gujarati";
+  if ((cp >= 0x0b00 && cp <= 0x0b65) || (cp >= 0x0b70 && cp <= 0x0b7f)) return "odia";
+  if ((cp >= 0x0b80 && cp <= 0x0be5) || (cp >= 0x0bf0 && cp <= 0x0bff)) return "tamil";
+  if ((cp >= 0x0c00 && cp <= 0x0c65) || (cp >= 0x0c70 && cp <= 0x0c7f)) return "telugu";
+  if ((cp >= 0x0c80 && cp <= 0x0ce5) || (cp >= 0x0cf0 && cp <= 0x0cff)) return "kannada";
+  if ((cp >= 0x0d00 && cp <= 0x0d65) || (cp >= 0x0d70 && cp <= 0x0d7f)) return "malayalam";
+  return null;
+}
+
+export function validateSingleScriptName(
+  value: string,
+  label: string,
+  minLen: number,
+  maxLen: number,
+  allowEmpty = false
+): string | null {
+  const cleaned = normalizeText(value).replace(/\u2019/g, "'");
+  if (allowEmpty && cleaned === "") return null;
+  if (cleaned.length < minLen) {
+    return `${label} must be at least ${minLen} characters.`;
+  }
+  if (cleaned.length > maxLen) {
+    return `${label} must be at most ${maxLen} characters.`;
+  }
+
+  const scripts = new Set<string>();
+  let letterCount = 0;
+  for (const ch of cleaned) {
+    if (ch === " " || ch === "." || ch === "'" || ch === "-") continue;
+    const script = detectAllowedScript(ch);
+    if (!script) {
+      return `${label} may only use letters from one script (Latin or one Indian script) plus spaces, ., ', or -.`;
+    }
+    scripts.add(script);
+    if (/\p{L}/u.test(ch)) {
+      letterCount += 1;
+    }
+  }
+  if (letterCount < 2) {
+    return `${label} must contain at least 2 letters.`;
+  }
+  if (scripts.size > 1) {
+    return `${label} cannot mix letters from multiple scripts.`;
+  }
+  return null;
 }
 
 export function validateEmail(value: string): string | null {
@@ -78,13 +189,59 @@ export function validatePassword(value: string): string | null {
   return null;
 }
 
-export function validateFullName(value: string): string | null {
+export function validateFullName(
+  value: string,
+  options?: { allowEmpty?: boolean; label?: string }
+): string | null {
+  return validateSingleScriptName(
+    value,
+    options?.label || "Full name",
+    VALIDATION_LIMITS.fullNameMin,
+    VALIDATION_LIMITS.fullNameMax,
+    Boolean(options?.allowEmpty)
+  );
+}
+
+export function validateEmergencyName(value: string): string | null {
+  return validateSingleScriptName(
+    value,
+    "Emergency contact name",
+    VALIDATION_LIMITS.fullNameMin,
+    VALIDATION_LIMITS.fullNameMax,
+    true
+  );
+}
+
+export function validateEmergencyRelation(value: string): string | null {
   const cleaned = (value || "").trim();
-  if (cleaned.length < VALIDATION_LIMITS.fullNameMin) {
-    return `Full name must be at least ${VALIDATION_LIMITS.fullNameMin} characters.`;
+  if (!cleaned) return null;
+  const match = EMERGENCY_RELATIONS.some((rel) => rel.toLowerCase() === cleaned.toLowerCase());
+  if (!match) {
+    return "Select Parent, Spouse, Sibling, Friend, or Other.";
   }
-  if (cleaned.length > VALIDATION_LIMITS.fullNameMax) {
-    return `Full name must be at most ${VALIDATION_LIMITS.fullNameMax} characters.`;
+  return null;
+}
+
+export function validateCity(value: string, options?: { required?: boolean }): string | null {
+  return validateSingleScriptName(
+    value,
+    "City",
+    VALIDATION_LIMITS.cityMin,
+    VALIDATION_LIMITS.cityMax,
+    !options?.required
+  );
+}
+
+export function validateAddress(value: string, options?: { required?: boolean }): string | null {
+  const cleaned = normalizeText(value);
+  if (!cleaned) {
+    return options?.required ? `Address must be ${VALIDATION_LIMITS.addressMin} to ${VALIDATION_LIMITS.addressMax} characters.` : null;
+  }
+  if (options?.required && cleaned.length < VALIDATION_LIMITS.addressMin) {
+    return `Address must be ${VALIDATION_LIMITS.addressMin} to ${VALIDATION_LIMITS.addressMax} characters.`;
+  }
+  if (cleaned.length > VALIDATION_LIMITS.addressMax) {
+    return `Address must be at most ${VALIDATION_LIMITS.addressMax} characters.`;
   }
   return null;
 }
@@ -102,9 +259,11 @@ export function validatePhone(value: string, label = "Phone"): string | null {
   return null;
 }
 
-export function validatePincode(value: string): string | null {
+export function validatePincode(value: string, options?: { required?: boolean }): string | null {
   const cleaned = (value || "").trim();
-  if (!cleaned) return null;
+  if (!cleaned) {
+    return options?.required ? "Pincode must be a valid 6-digit Indian postal code (e.g. 110001)." : null;
+  }
   if (!INDIAN_PINCODE_REGEX.test(cleaned)) {
     return "Pincode must be a valid 6-digit Indian postal code (e.g. 110001).";
   }
@@ -128,7 +287,7 @@ export function parseAndValidateTagList(
   const cleaned: string[] = [];
   const seen = new Set<string>();
   for (const raw of items) {
-    const item = (raw || "").trim();
+    const item = normalizeText(raw || "");
     if (!item) continue;
     if (item.length > maxItemLen) {
       return {
@@ -156,6 +315,10 @@ export function validateRegisterForm(input: {
   city: string;
   pincode: string;
   address: string;
+  skills?: string[];
+  languages?: string[];
+  emergencyName?: string;
+  emergencyRelation?: string;
   emergencyPhone: string;
   acceptedTerms?: boolean;
 }): ValidationResult {
@@ -172,16 +335,42 @@ export function validateRegisterForm(input: {
   const phoneErr = validatePhone(input.phone, "Phone");
   if (phoneErr) errors.phone = phoneErr;
 
-  const cityClean = (input.city || "").trim();
-  if (cityClean && (cityClean.length < VALIDATION_LIMITS.cityMin || cityClean.length > VALIDATION_LIMITS.cityMax)) {
-    errors.city = `City must be ${VALIDATION_LIMITS.cityMin} to ${VALIDATION_LIMITS.cityMax} characters.`;
-  }
+  const cityErr = validateCity(input.city);
+  if (cityErr) errors.city = cityErr;
 
   const pinErr = validatePincode(input.pincode);
   if (pinErr) errors.pincode = pinErr;
 
-  if ((input.address || "").trim().length > VALIDATION_LIMITS.addressMax) {
-    errors.address = `Address must be at most ${VALIDATION_LIMITS.addressMax} characters.`;
+  const addrErr = validateAddress(input.address);
+  if (addrErr) errors.address = addrErr;
+
+  if (input.skills) {
+    const skillCheck = parseAndValidateTagList(
+      input.skills,
+      "skills",
+      VALIDATION_LIMITS.maxSkills,
+      VALIDATION_LIMITS.maxSkillLen
+    );
+    if (skillCheck.error) errors.skills = skillCheck.error;
+  }
+
+  if (input.languages) {
+    const langCheck = parseAndValidateTagList(
+      input.languages,
+      "languages",
+      VALIDATION_LIMITS.maxLanguages,
+      VALIDATION_LIMITS.maxLanguageLen
+    );
+    if (langCheck.error) errors.languages = langCheck.error;
+  }
+
+  if (input.emergencyName !== undefined) {
+    const emNameErr = validateEmergencyName(input.emergencyName);
+    if (emNameErr) errors.emergencyName = emNameErr;
+  }
+  if (input.emergencyRelation !== undefined) {
+    const emRelErr = validateEmergencyRelation(input.emergencyRelation);
+    if (emRelErr) errors.emergencyRelation = emRelErr;
   }
 
   const emPhoneErr = validatePhone(input.emergencyPhone, "Emergency phone");
@@ -203,6 +392,8 @@ export function validateProfileForm(input: {
   skills: string[];
   languages: string[];
   alertRadiusKm: number;
+  emergencyName?: string;
+  emergencyRelation?: string;
   emergencyPhone: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
@@ -212,30 +403,93 @@ export function validateProfileForm(input: {
   const phoneErr = validatePhone(input.phone, "Phone");
   if (phoneErr) errors.phone = phoneErr;
 
-  const cityClean = (input.city || "").trim();
-  if (cityClean && (cityClean.length < VALIDATION_LIMITS.cityMin || cityClean.length > VALIDATION_LIMITS.cityMax)) {
-    errors.city = `City must be ${VALIDATION_LIMITS.cityMin} to ${VALIDATION_LIMITS.cityMax} characters.`;
-  }
+  const cityErr = validateCity(input.city);
+  if (cityErr) errors.city = cityErr;
 
   const pinErr = validatePincode(input.pincode);
   if (pinErr) errors.pincode = pinErr;
 
-  if ((input.address || "").trim().length > VALIDATION_LIMITS.addressMax) {
-    errors.address = `Address must be at most ${VALIDATION_LIMITS.addressMax} characters.`;
-  }
+  const addrErr = validateAddress(input.address);
+  if (addrErr) errors.address = addrErr;
 
-  const skillCheck = parseAndValidateTagList(input.skills, "skills");
+  const skillCheck = parseAndValidateTagList(
+    input.skills,
+    "skills",
+    VALIDATION_LIMITS.maxSkills,
+    VALIDATION_LIMITS.maxSkillLen
+  );
   if (skillCheck.error) errors.skills = skillCheck.error;
 
-  const langCheck = parseAndValidateTagList(input.languages, "languages", 15, 20);
+  const langCheck = parseAndValidateTagList(
+    input.languages,
+    "languages",
+    VALIDATION_LIMITS.maxLanguages,
+    VALIDATION_LIMITS.maxLanguageLen
+  );
   if (langCheck.error) errors.languages = langCheck.error;
 
   if (!Number.isFinite(input.alertRadiusKm) || input.alertRadiusKm < 5 || input.alertRadiusKm > 100) {
     errors.alertRadiusKm = "Alert radius must be between 5 and 100 km.";
   }
 
+  if (input.emergencyName !== undefined) {
+    const emNameErr = validateEmergencyName(input.emergencyName);
+    if (emNameErr) errors.emergencyName = emNameErr;
+  }
+  if (input.emergencyRelation !== undefined) {
+    const emRelErr = validateEmergencyRelation(input.emergencyRelation);
+    if (emRelErr) errors.emergencyRelation = emRelErr;
+  }
+
   const emPhoneErr = validatePhone(input.emergencyPhone, "Emergency phone");
   if (emPhoneErr) errors.emergencyPhone = emPhoneErr;
+
+  return buildResult(errors);
+}
+
+export function validateManualHoursRequestForm(
+  input: {
+    eventId: string;
+    volunteerId?: string;
+    isStaff?: boolean;
+    checkIn: string;
+    checkOut: string;
+    notes: string;
+  },
+  nowMs: number = Date.now()
+): ValidationResult {
+  const errors: Record<string, string> = {};
+  if (!input.eventId) {
+    errors.eventId = "Select an event.";
+  }
+  if (input.isStaff && !input.volunteerId) {
+    errors.volunteerId = "Select a volunteer.";
+  }
+
+  const startMs = input.checkIn ? new Date(input.checkIn).getTime() : NaN;
+  const endMs = input.checkOut ? new Date(input.checkOut).getTime() : NaN;
+
+  if (!input.checkIn || !Number.isFinite(startMs)) {
+    errors.checkIn = "Enter a valid check-in date and time.";
+  } else if (startMs > nowMs) {
+    errors.checkIn = "Check-in time cannot be in the future.";
+  }
+
+  if (!input.checkOut || !Number.isFinite(endMs)) {
+    errors.checkOut = "Enter a valid check-out date and time.";
+  } else if (endMs > nowMs) {
+    errors.checkOut = "Check-out time cannot be in the future.";
+  } else if (Number.isFinite(startMs)) {
+    if (endMs <= startMs) {
+      errors.checkOut = "Check-out time must be after check-in time.";
+    } else if ((endMs - startMs) / 3600000 > VALIDATION_LIMITS.manualDurationMaxHours) {
+      errors.checkOut = `A single attendance log cannot exceed ${VALIDATION_LIMITS.manualDurationMaxHours} hours.`;
+    }
+  }
+
+  if (normalizeText(input.notes).length > VALIDATION_LIMITS.manualNotesMax) {
+    errors.notes = `Notes cannot exceed ${VALIDATION_LIMITS.manualNotesMax} characters.`;
+  }
 
   return buildResult(errors);
 }
@@ -261,30 +515,39 @@ export function validateEventForm(input: {
   startAt: string;
   endAt: string;
   volunteersNeeded: number;
+  requiredSkills?: string[];
 }): ValidationResult {
   const errors: Record<string, string> = {};
-  const title = (input.title || "").trim();
+  const title = normalizeText(input.title);
   if (title.length < VALIDATION_LIMITS.eventTitleMin || title.length > VALIDATION_LIMITS.eventTitleMax) {
     errors.title = `Event title must be ${VALIDATION_LIMITS.eventTitleMin} to ${VALIDATION_LIMITS.eventTitleMax} characters.`;
   }
-  const desc = (input.description || "").trim();
+  const desc = normalizeText(input.description);
   if (desc.length < VALIDATION_LIMITS.eventDescMin || desc.length > VALIDATION_LIMITS.eventDescMax) {
     errors.description = `Event description must be ${VALIDATION_LIMITS.eventDescMin} to ${VALIDATION_LIMITS.eventDescMax} characters.`;
   }
-  const cause = (input.cause || "").trim();
+  const cause = normalizeText(input.cause);
   if (cause.length < VALIDATION_LIMITS.causeMin || cause.length > VALIDATION_LIMITS.causeMax) {
     errors.cause = `Cause must be ${VALIDATION_LIMITS.causeMin} to ${VALIDATION_LIMITS.causeMax} characters.`;
   }
-  const addr = (input.address || "").trim();
-  if (addr.length < VALIDATION_LIMITS.addressMin || addr.length > VALIDATION_LIMITS.addressMax) {
-    errors.address = `Address must be ${VALIDATION_LIMITS.addressMin} to ${VALIDATION_LIMITS.addressMax} characters.`;
-  }
-  const city = (input.city || "").trim();
-  if (city.length < VALIDATION_LIMITS.cityMin || city.length > VALIDATION_LIMITS.cityMax) {
-    errors.city = `City must be ${VALIDATION_LIMITS.cityMin} to ${VALIDATION_LIMITS.cityMax} characters.`;
-  }
+  const addrErr = validateAddress(input.address, { required: true });
+  if (addrErr) errors.address = addrErr;
+
+  const cityErr = validateCity(input.city, { required: true });
+  if (cityErr) errors.city = cityErr;
+
   const pinErr = validatePincode(input.pincode);
   if (pinErr) errors.pincode = pinErr;
+
+  if (input.requiredSkills) {
+    const skCheck = parseAndValidateTagList(
+      input.requiredSkills,
+      "skills",
+      VALIDATION_LIMITS.maxSkills,
+      VALIDATION_LIMITS.maxSkillLen
+    );
+    if (skCheck.error) errors.skills = skCheck.error;
+  }
 
   const sTime = new Date(input.startAt).getTime();
   const eTime = new Date(input.endAt).getTime();
@@ -308,7 +571,7 @@ export function validateShiftForm(input: {
   capacity: number;
 }): ValidationResult {
   const errors: Record<string, string> = {};
-  const title = (input.title || "").trim();
+  const title = normalizeText(input.title);
   if (title.length < VALIDATION_LIMITS.shiftTitleMin || title.length > VALIDATION_LIMITS.shiftTitleMax) {
     errors.title = `Shift title must be ${VALIDATION_LIMITS.shiftTitleMin} to ${VALIDATION_LIMITS.shiftTitleMax} characters.`;
   }
@@ -332,11 +595,11 @@ export function validateAnnouncementForm(input: {
   eventId: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
-  const title = (input.title || "").trim();
+  const title = normalizeText(input.title);
   if (title.length < VALIDATION_LIMITS.announcementTitleMin || title.length > VALIDATION_LIMITS.announcementTitleMax) {
     errors.title = `Announcement title must be ${VALIDATION_LIMITS.announcementTitleMin} to ${VALIDATION_LIMITS.announcementTitleMax} characters.`;
   }
-  const body = (input.body || "").trim();
+  const body = normalizeText(input.body);
   if (body.length < VALIDATION_LIMITS.announcementBodyMin || body.length > VALIDATION_LIMITS.announcementBodyMax) {
     errors.body = `Announcement message must be ${VALIDATION_LIMITS.announcementBodyMin} to ${VALIDATION_LIMITS.announcementBodyMax} characters.`;
   }
@@ -350,19 +613,25 @@ export function validateEmergencyCalloutForm(input: {
   title: string;
   message: string;
   urgency: string;
+  city?: string;
   radiusKm: number;
+  requiredSkills?: string[];
 }): ValidationResult {
   const errors: Record<string, string> = {};
-  const title = (input.title || "").trim();
+  const title = normalizeText(input.title);
   if (title.length < VALIDATION_LIMITS.calloutTitleMin || title.length > VALIDATION_LIMITS.calloutTitleMax) {
     errors.title = `Call-out title must be ${VALIDATION_LIMITS.calloutTitleMin} to ${VALIDATION_LIMITS.calloutTitleMax} characters.`;
   }
-  const message = (input.message || "").trim();
+  const message = normalizeText(input.message);
   if (message.length < VALIDATION_LIMITS.calloutMessageMin || message.length > VALIDATION_LIMITS.calloutMessageMax) {
     errors.message = `Call-out message must be ${VALIDATION_LIMITS.calloutMessageMin} to ${VALIDATION_LIMITS.calloutMessageMax} characters.`;
   }
   if (input.urgency !== "high" && input.urgency !== "critical") {
     errors.urgency = "Urgency must be high or critical.";
+  }
+  if (input.city !== undefined) {
+    const cityErr = validateCity(input.city);
+    if (cityErr) errors.city = cityErr;
   }
   if (
     !Number.isFinite(input.radiusKm) ||
@@ -370,6 +639,15 @@ export function validateEmergencyCalloutForm(input: {
     input.radiusKm > VALIDATION_LIMITS.calloutRadiusMax
   ) {
     errors.radiusKm = `Radius must be between ${VALIDATION_LIMITS.calloutRadiusMin} and ${VALIDATION_LIMITS.calloutRadiusMax} km.`;
+  }
+  if (input.requiredSkills) {
+    const skCheck = parseAndValidateTagList(
+      input.requiredSkills,
+      "skills",
+      VALIDATION_LIMITS.maxSkills,
+      VALIDATION_LIMITS.maxSkillLen
+    );
+    if (skCheck.error) errors.skills = skCheck.error;
   }
   return buildResult(errors);
 }
@@ -380,11 +658,11 @@ export function validateBulkCommunicationForm(input: {
   channels: string[];
 }): ValidationResult {
   const errors: Record<string, string> = {};
-  const subject = (input.subject || "").trim();
+  const subject = normalizeText(input.subject);
   if (subject.length < VALIDATION_LIMITS.bulkSubjectMin || subject.length > VALIDATION_LIMITS.bulkSubjectMax) {
     errors.subject = `Subject must be ${VALIDATION_LIMITS.bulkSubjectMin} to ${VALIDATION_LIMITS.bulkSubjectMax} characters.`;
   }
-  const body = (input.body || "").trim();
+  const body = normalizeText(input.body);
   if (body.length < VALIDATION_LIMITS.bulkBodyMin || body.length > VALIDATION_LIMITS.bulkBodyMax) {
     errors.body = `Message body must be ${VALIDATION_LIMITS.bulkBodyMin} to ${VALIDATION_LIMITS.bulkBodyMax} characters.`;
   }

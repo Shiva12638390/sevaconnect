@@ -3,10 +3,32 @@ import { ClipboardCheck, Plus, QrCode, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { apiFetch, ApiError } from "../../api/client";
 import { LocationPickerMap } from "../../components/map/LocationPickerMap";
+import { PageTransition } from "../../components/motion/MotionPrimitives";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Button } from "../../components/ui/button";
+import { ChipInput } from "../../components/ui/ChipInput";
+import { CityPincodeFields } from "../../components/ui/CityPincodeFields";
+import { FieldLabelWithCounter } from "../../components/ui/FieldMeta";
+import { Input } from "../../components/ui/input";
+import { Label } from "../../components/ui/label";
+import { Textarea } from "../../components/ui/textarea";
 import { useAuth } from "../../contexts/AuthContext";
-import { validateEventForm, validateShiftForm } from "../../lib/validation";
+import {
+  parseAndValidateTagList,
+  SUGGESTED_SKILLS,
+  VALIDATION_LIMITS,
+  validateAddress,
+  validateCity,
+  validateEventForm,
+  validatePincode,
+  validateShiftForm
+} from "../../lib/validation";
 import { ApplicationItem, EventItem, ShiftItem, SuggestedVolunteer, User } from "../../types";
+
+const SKILL_SUGGESTIONS = SUGGESTED_SKILLS.map((s) => ({
+  value: s,
+  label: s.replace(/_/g, " ")
+}));
 
 export function ManageEventsPage() {
   const { user } = useAuth();
@@ -33,15 +55,17 @@ export function ManageEventsPage() {
   const [lat, setLat] = useState(28.6139);
   const [lng, setLng] = useState(77.209);
   const [needed, setNeeded] = useState(10);
-  const [skillsText, setSkillsText] = useState("teaching, counseling");
+  const [skills, setSkills] = useState<string[]>(["teaching", "counseling"]);
   const [startAt, setStartAt] = useState(() => new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 16));
   const [endAt, setEndAt] = useState(() => new Date(Date.now() + 86400000 * 3 + 14400000).toISOString().slice(0, 16));
+  const [eventErrors, setEventErrors] = useState<Record<string, string>>({});
 
   // Create Shift Form
   const [shiftTitle, setShiftTitle] = useState("");
   const [shiftCap, setShiftCap] = useState(5);
   const [shiftStart, setShiftStart] = useState("");
   const [shiftEnd, setShiftEnd] = useState("");
+  const [shiftErrors, setShiftErrors] = useState<Record<string, string>>({});
 
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -138,6 +162,18 @@ export function ManageEventsPage() {
     setEditCoordIds(current?.coordinator_ids || []);
   }, [selectedId, events]);
 
+  const setEventFieldErr = (key: string, msgText: string | null) => {
+    setEventErrors((prev) => {
+      if (!msgText) {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: msgText };
+    });
+  };
+
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg("");
@@ -151,8 +187,10 @@ export function ManageEventsPage() {
       pincode,
       startAt,
       endAt,
-      volunteersNeeded: Number(needed)
+      volunteersNeeded: Number(needed),
+      requiredSkills: skills
     });
+    setEventErrors(check.errors);
     if (!check.valid) {
       setErr(check.firstError);
       return;
@@ -170,7 +208,7 @@ export function ManageEventsPage() {
           lat,
           lng,
           volunteers_needed: Number(needed),
-          required_skills: skillsText.split(",").map((s) => s.trim()).filter(Boolean),
+          required_skills: skills,
           coordinator_ids: createCoordIds,
           start_at: new Date(startAt).toISOString(),
           end_at: new Date(endAt).toISOString()
@@ -180,6 +218,7 @@ export function ManageEventsPage() {
       setTitle("");
       setDescription("");
       setCreateCoordIds([]);
+      setEventErrors({});
       setMsg(`Event created! Sent nearby alerts to ${created.nearby_alerts_sent ?? 0} volunteer(s).`);
       await loadEvents();
       setSelectedId(created.id);
@@ -212,6 +251,7 @@ export function ManageEventsPage() {
       endAt: shiftEnd,
       capacity: Number(shiftCap)
     });
+    setShiftErrors(check.errors);
     if (!check.valid) {
       setErr(check.firstError);
       return;
@@ -227,6 +267,7 @@ export function ManageEventsPage() {
         })
       });
       setShiftTitle("");
+      setShiftErrors({});
       loadEventDetails(selectedId);
     } catch (error) {
       setErr(error instanceof ApiError ? error.message : "Failed to create shift.");
@@ -255,7 +296,8 @@ export function ManageEventsPage() {
   const selectedEvent = events.find((e) => e.id === selectedId);
 
   return (
-    <div className="space-y-6">
+    <PageTransition>
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Events, Applications & Matching</h1>
@@ -291,22 +333,296 @@ export function ManageEventsPage() {
       {err && <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{err}</div>}
 
       {showCreate && isAdmin && (
-        <form onSubmit={handleCreateEvent} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <form onSubmit={handleCreateEvent} noValidate className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <h2 className="text-base font-bold">New NGO Opportunity (Click Map to Drop Pin)</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Event Title" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-            <input required value={cause} onChange={(e) => setCause(e.target.value)} placeholder="Cause (e.g. Education)" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-            <input required value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Venue Address" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-            <div className="grid grid-cols-2 gap-2">
-              <input required value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-              <input value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <div className="min-w-0">
+              <FieldLabelWithCounter
+                htmlFor="ev-title"
+                label="Event Title"
+                requiredMark
+                current={title.trim().length}
+                max={VALIDATION_LIMITS.eventTitleMax}
+              />
+              <Input
+                id="ev-title"
+                required
+                maxLength={VALIDATION_LIMITS.eventTitleMax}
+                error={Boolean(eventErrors.title)}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (eventErrors.title) {
+                    setEventFieldErr(
+                      "title",
+                      validateEventForm({
+                        title: e.target.value,
+                        description,
+                        cause,
+                        address,
+                        city,
+                        pincode,
+                        startAt,
+                        endAt,
+                        volunteersNeeded: Number(needed)
+                      }).errors.title || null
+                    );
+                  }
+                }}
+                onBlur={() =>
+                  setEventFieldErr(
+                    "title",
+                    validateEventForm({
+                      title,
+                      description,
+                      cause,
+                      address,
+                      city,
+                      pincode,
+                      startAt,
+                      endAt,
+                      volunteersNeeded: Number(needed)
+                    }).errors.title || null
+                  )
+                }
+                placeholder="Event Title"
+              />
+              {eventErrors.title && (
+                <p className="mt-1 text-[11px] font-medium text-destructive">{eventErrors.title}</p>
+              )}
             </div>
-            <input type="datetime-local" required value={startAt} onChange={(e) => setStartAt(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-            <input type="datetime-local" required value={endAt} onChange={(e) => setEndAt(e.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-            <input type="number" min={1} required value={needed} onChange={(e) => setNeeded(Number(e.target.value))} placeholder="Volunteers Needed" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
-            <input value={skillsText} onChange={(e) => setSkillsText(e.target.value)} placeholder="Required skills (comma-separated)" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+
+            <div className="min-w-0">
+              <FieldLabelWithCounter
+                htmlFor="ev-cause"
+                label="Cause"
+                requiredMark
+                current={cause.trim().length}
+                max={VALIDATION_LIMITS.causeMax}
+              />
+              <Input
+                id="ev-cause"
+                required
+                maxLength={VALIDATION_LIMITS.causeMax}
+                error={Boolean(eventErrors.cause)}
+                value={cause}
+                onChange={(e) => setCause(e.target.value)}
+                onBlur={() =>
+                  setEventFieldErr(
+                    "cause",
+                    validateEventForm({
+                      title,
+                      description,
+                      cause,
+                      address,
+                      city,
+                      pincode,
+                      startAt,
+                      endAt,
+                      volunteersNeeded: Number(needed)
+                    }).errors.cause || null
+                  )
+                }
+                placeholder="Cause (e.g. Education)"
+              />
+              {eventErrors.cause && (
+                <p className="mt-1 text-[11px] font-medium text-destructive">{eventErrors.cause}</p>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <FieldLabelWithCounter
+                htmlFor="ev-address"
+                label="Venue Address"
+                requiredMark
+                current={address.trim().length}
+                max={VALIDATION_LIMITS.addressMax}
+              />
+              <Input
+                id="ev-address"
+                required
+                maxLength={VALIDATION_LIMITS.addressMax}
+                error={Boolean(eventErrors.address)}
+                value={address}
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  if (eventErrors.address) setEventFieldErr("address", validateAddress(e.target.value, { required: true }));
+                }}
+                onBlur={() => setEventFieldErr("address", validateAddress(address, { required: true }))}
+                placeholder="Venue Address"
+              />
+              {eventErrors.address && (
+                <p className="mt-1 text-[11px] font-medium text-destructive">{eventErrors.address}</p>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <CityPincodeFields
+                cityId="ev-city"
+                pincodeId="ev-pincode"
+                city={city}
+                pincode={pincode}
+                requiredCity
+                cityError={eventErrors.city}
+                pincodeError={eventErrors.pincode}
+                onCityChange={(v) => {
+                  setCity(v);
+                  if (eventErrors.city) setEventFieldErr("city", validateCity(v, { required: true }));
+                }}
+                onPincodeChange={(v) => {
+                  setPincode(v);
+                  if (eventErrors.pincode) setEventFieldErr("pincode", validatePincode(v));
+                }}
+                onCityBlur={() => setEventFieldErr("city", validateCity(city, { required: true }))}
+                onPincodeBlur={() => setEventFieldErr("pincode", validatePincode(pincode))}
+                onCoordsResolved={(la, ln) => {
+                  setLat(la);
+                  setLng(ln);
+                }}
+              />
+            </div>
+
+            <div className="min-w-0">
+              <Label htmlFor="ev-start" requiredMark>Start Date &amp; Time</Label>
+              <Input
+                id="ev-start"
+                type="datetime-local"
+                required
+                className="font-mono text-xs"
+                value={startAt}
+                onChange={(e) => setStartAt(e.target.value)}
+                onBlur={() =>
+                  setEventFieldErr(
+                    "schedule",
+                    validateEventForm({
+                      title,
+                      description,
+                      cause,
+                      address,
+                      city,
+                      pincode,
+                      startAt,
+                      endAt,
+                      volunteersNeeded: Number(needed)
+                    }).errors.schedule || null
+                  )
+                }
+              />
+            </div>
+
+            <div className="min-w-0">
+              <Label htmlFor="ev-end" requiredMark>End Date &amp; Time</Label>
+              <Input
+                id="ev-end"
+                type="datetime-local"
+                required
+                className="font-mono text-xs"
+                value={endAt}
+                error={Boolean(eventErrors.schedule)}
+                onChange={(e) => setEndAt(e.target.value)}
+                onBlur={() =>
+                  setEventFieldErr(
+                    "schedule",
+                    validateEventForm({
+                      title,
+                      description,
+                      cause,
+                      address,
+                      city,
+                      pincode,
+                      startAt,
+                      endAt,
+                      volunteersNeeded: Number(needed)
+                    }).errors.schedule || null
+                  )
+                }
+              />
+              {eventErrors.schedule && (
+                <p className="mt-1 text-[11px] font-medium text-destructive">{eventErrors.schedule}</p>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <Label htmlFor="ev-needed" requiredMark>Volunteers Needed</Label>
+              <Input
+                id="ev-needed"
+                type="number"
+                min={1}
+                max={5000}
+                required
+                error={Boolean(eventErrors.volunteersNeeded)}
+                value={needed}
+                onChange={(e) => setNeeded(Number(e.target.value))}
+                placeholder="Volunteers Needed"
+              />
+              {eventErrors.volunteersNeeded && (
+                <p className="mt-1 text-[11px] font-medium text-destructive">{eventErrors.volunteersNeeded}</p>
+              )}
+            </div>
+
+            <div className="min-w-0 sm:col-span-2">
+              <ChipInput
+                id="ev-skills"
+                label="Required Skills"
+                values={skills}
+                onChange={(next) => {
+                  setSkills(next);
+                  const res = parseAndValidateTagList(
+                    next,
+                    "skills",
+                    VALIDATION_LIMITS.maxSkills,
+                    VALIDATION_LIMITS.maxSkillLen
+                  );
+                  setEventFieldErr("skills", res.error);
+                }}
+                suggestions={SKILL_SUGGESTIONS}
+                maxItems={VALIDATION_LIMITS.maxSkills}
+                maxItemLength={VALIDATION_LIMITS.maxSkillLen}
+                allowCustom
+                error={eventErrors.skills}
+                onError={(m) => setEventFieldErr("skills", m)}
+              />
+            </div>
           </div>
-          <textarea required value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Event description..." className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+
+          <div className="min-w-0">
+            <FieldLabelWithCounter
+              htmlFor="ev-desc"
+              label="Event Description"
+              requiredMark
+              current={description.trim().length}
+              max={VALIDATION_LIMITS.eventDescMax}
+            />
+            <Textarea
+              id="ev-desc"
+              required
+              rows={3}
+              maxLength={VALIDATION_LIMITS.eventDescMax}
+              error={Boolean(eventErrors.description)}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              onBlur={() =>
+                setEventFieldErr(
+                  "description",
+                  validateEventForm({
+                    title,
+                    description,
+                    cause,
+                    address,
+                    city,
+                    pincode,
+                    startAt,
+                    endAt,
+                    volunteersNeeded: Number(needed)
+                  }).errors.description || null
+                )
+              }
+              placeholder="Event description..."
+            />
+            {eventErrors.description && (
+              <p className="mt-1 text-[11px] font-medium text-destructive">{eventErrors.description}</p>
+            )}
+          </div>
           <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
             <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               Assign Coordinators (Optional)
@@ -392,8 +708,8 @@ export function ManageEventsPage() {
                       <StatusBadge value={app.status} />
                       {app.status === "pending" && (
                         <>
-                          <button onClick={() => handleReviewApp(app.id, "approved")} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white">Approve</button>
-                          <button onClick={() => handleReviewApp(app.id, "rejected")} className="rounded-lg bg-rose-600 px-2.5 py-1 font-semibold text-white">Reject</button>
+                          <button onClick={() => handleReviewApp(app.id, "approved")} className="rounded-lg bg-emerald-700 px-2.5 py-1 font-semibold text-white hover:bg-emerald-800">Approve</button>
+                          <button onClick={() => handleReviewApp(app.id, "rejected")} className="rounded-lg bg-rose-700 px-2.5 py-1 font-semibold text-white hover:bg-rose-800">Reject</button>
                         </>
                       )}
                     </div>
@@ -412,10 +728,48 @@ export function ManageEventsPage() {
                 </div>
               ))}
             </div>
-            <form onSubmit={handleCreateShift} className="mt-3 grid gap-2 sm:grid-cols-4">
-              <input required value={shiftTitle} onChange={(e) => setShiftTitle(e.target.value)} placeholder="New Shift Title" className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950" />
-              <input type="number" min={1} required value={shiftCap} onChange={(e) => setShiftCap(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950" />
-              <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white">Add Shift</button>
+            <form onSubmit={handleCreateShift} noValidate className="mt-3 space-y-2">
+              <div className="grid gap-2 sm:grid-cols-4">
+                <div className="sm:col-span-2">
+                  <Input
+                    required
+                    maxLength={VALIDATION_LIMITS.shiftTitleMax}
+                    value={shiftTitle}
+                    error={Boolean(shiftErrors.title)}
+                    onChange={(e) => {
+                      setShiftTitle(e.target.value);
+                      if (shiftErrors.title) setShiftErrors((p) => ({ ...p, title: "" }));
+                    }}
+                    onBlur={() =>
+                      setShiftErrors((p) => ({
+                        ...p,
+                        title:
+                          validateShiftForm({
+                            title: shiftTitle,
+                            startAt: shiftStart,
+                            endAt: shiftEnd,
+                            capacity: Number(shiftCap)
+                          }).errors.title || ""
+                      }))
+                    }
+                    placeholder="New Shift Title"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <Input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  required
+                  value={shiftCap}
+                  onChange={(e) => setShiftCap(Number(e.target.value))}
+                  className="h-9 text-xs"
+                />
+                <Button type="submit" size="sm" className="h-9">
+                  Add Shift
+                </Button>
+              </div>
+              {shiftErrors.title && <p className="text-[11px] font-medium text-destructive">{shiftErrors.title}</p>}
             </form>
           </section>
 
@@ -454,5 +808,6 @@ export function ManageEventsPage() {
         </div>
       )}
     </div>
+    </PageTransition>
   );
 }
