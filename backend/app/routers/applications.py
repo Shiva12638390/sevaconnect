@@ -68,7 +68,27 @@ async def apply_to_event(
         res = await db.applications.insert_one(doc)
         doc["_id"] = res.inserted_id
     except DuplicateKeyError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You have already applied to this event.") from exc
+        existing = await db.applications.find_one({"event_id": ev_oid, "volunteer_id": volunteer["_id"]})
+        if not existing or existing.get("status") != "withdrawn":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You have already applied to this event.") from exc
+        updated = await db.applications.find_one_and_update(
+            {"_id": existing["_id"], "status": "withdrawn"},
+            {
+                "$set": {
+                    "preferred_shift_id": pref_shift_oid,
+                    "note": payload.note.strip(),
+                    "status": "pending",
+                    "review_note": "",
+                    "reviewed_by": None,
+                    "reviewed_at": None,
+                    "created_at": now,
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You have already applied to this event.") from exc
+        doc = updated
 
     await log_audit(
         db,

@@ -182,3 +182,45 @@ async def test_seed_has_no_completed_suffix_and_cleanup_script_works(test_db):
 
     cleaned = await temp_db.events.find_one({"status": "completed"})
     assert cleaned["title"] == "Emergency Flood Preparedness Drill"
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_application_can_reapply_while_active_blocks_duplicate(client):
+    vol = await login_as(client, "priya.sharma@example.org")
+    events = (await client.get("/api/events/public?status=open")).json()["items"]
+    unapplied_ev = None
+    my_apps = (await client.get("/api/applications/me", headers=auth_headers(vol["access_token"]))).json()["items"]
+    applied_ids = {a["event_id"] for a in my_apps}
+    for ev in events:
+        if ev["id"] not in applied_ids:
+            unapplied_ev = ev
+            break
+    assert unapplied_ev is not None
+
+    first = await client.post(
+        f"/api/events/{unapplied_ev['id']}/apply",
+        json={"note": "First try"},
+        headers=auth_headers(vol["access_token"]),
+    )
+    assert first.status_code == 201
+    app_id = first.json()["id"]
+
+    dup = await client.post(
+        f"/api/events/{unapplied_ev['id']}/apply",
+        json={"note": "Duplicate while pending"},
+        headers=auth_headers(vol["access_token"]),
+    )
+    assert dup.status_code == 409
+
+    wd = await client.delete(f"/api/applications/{app_id}", headers=auth_headers(vol["access_token"]))
+    assert wd.status_code == 200
+    assert wd.json()["status"] == "withdrawn"
+
+    reapply = await client.post(
+        f"/api/events/{unapplied_ev['id']}/apply",
+        json={"note": "Re-applying after withdrawal"},
+        headers=auth_headers(vol["access_token"]),
+    )
+    assert reapply.status_code == 201, reapply.text
+    assert reapply.json()["status"] == "pending"
+    assert reapply.json()["note"] == "Re-applying after withdrawal"

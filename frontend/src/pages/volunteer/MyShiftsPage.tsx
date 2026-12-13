@@ -4,6 +4,7 @@ import { Calendar, Clock, Download, MapPin, Printer } from "lucide-react";
 import { apiFetch, ApiError, downloadAuthenticatedFile } from "../../api/client";
 import { MotionButton, PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
 import { EmptyState } from "../../components/shared/EmptyState";
+import { ToastBanner } from "../../components/shared/Toast";
 import { PageHeader } from "../../components/shared/PageHeader";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useAuth } from "../../contexts/AuthContext";
@@ -16,6 +17,8 @@ export function MyShiftsPage() {
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [offlineFallback, setOfflineFallback] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
 
   const load = async () => {
@@ -66,11 +69,24 @@ export function MyShiftsPage() {
             <div className="no-print flex flex-wrap gap-2">
               <MotionButton
                 type="button"
-                onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/schedule.pdf", "my-shift-schedule.pdf")}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-teal-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-900"
+                disabled={downloadingPdf}
+                onClick={async () => {
+                  setError("");
+                  setStatusMsg("");
+                  setDownloadingPdf(true);
+                  try {
+                    await downloadAuthenticatedFile("/reports/volunteers/me/schedule.pdf", "my-shift-schedule.pdf");
+                    setStatusMsg("Shift schedule PDF downloaded (my-shift-schedule.pdf).");
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to download schedule PDF.");
+                  } finally {
+                    setDownloadingPdf(false);
+                  }
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-teal-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-900 disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Schedule PDF</span>
+                <span>{downloadingPdf ? "Generating PDF..." : "Schedule PDF"}</span>
               </MotionButton>
               <MotionButton
                 type="button"
@@ -94,6 +110,14 @@ export function MyShiftsPage() {
             {error}
           </div>
         )}
+        {statusMsg && (
+          <div role="status" aria-live="polite" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+            {statusMsg}
+          </div>
+        )}
+        <div className="fixed bottom-4 right-4 z-50 pointer-events-none">
+          <ToastBanner open={Boolean(statusMsg)} message={statusMsg} tone="success" onDismiss={() => setStatusMsg("")} />
+        </div>
 
         {loading ? (
           <div className="space-y-4">
