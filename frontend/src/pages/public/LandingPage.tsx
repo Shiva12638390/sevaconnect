@@ -13,6 +13,13 @@ import { TiltCard } from "../../components/landing/TiltCard";
 import { Counter } from "../../components/landing/Counter";
 import { VoicesCarousel } from "../../components/landing/VoicesCarousel";
 import { PeachFlutedCtaBand } from "../../components/landing/PeachFlutedCtaBand";
+import { HeroCursorCanvas } from "../../components/landing/HeroCursorCanvas";
+import { LandingPreloader } from "../../components/landing/LandingPreloader";
+import { ScrollExpandPortal } from "../../components/landing/ScrollExpandPortal";
+import { MorphDriveSlider } from "../../components/landing/MorphDriveSlider";
+import { ProcessAccordion } from "../../components/landing/ProcessAccordion";
+import { KeepScrollingNextPage } from "../../components/landing/KeepScrollingNextPage";
+import { useTheme } from "../../contexts/ThemeContext";
 import { usePrefersReducedMotion } from "../../components/landing/usePrefersReducedMotion";
 import { useRouteTransition } from "../../components/motion/RouteTransitionOverlay";
 import { ShutterTransition } from "../../components/motion/ShutterTransition";
@@ -216,6 +223,7 @@ class StageErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
 }
 
 function LandingPageContent() {
+  const { theme } = useTheme();
   const lenis = useLenis();
   const reducedMotion = usePrefersReducedMotion();
   const routeTransition = useRouteTransition();
@@ -223,9 +231,7 @@ function LandingPageContent() {
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const storyProgressRef = useRef<number>(0);
   const [stageReady, setStageReady] = useState(false);
-  const [entryShutterActive, setEntryShutterActive] = useState<boolean>(
-    () => !reducedMotion && !routeTransition?.hasNavigated && !routeTransition?.isTransitioning
-  );
+  const [entryShutterActive, setEntryShutterActive] = useState(false);
 
   // Sync top teal scroll progress rail smoothly with Lenis and fallback native scroll
   useLenis(({ progress }) => {
@@ -236,7 +242,6 @@ function LandingPageContent() {
 
   useEffect(() => {
     setStageReady(true);
-    window.dispatchEvent(new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: true } }));
 
     const onNativeScroll = () => {
       if (!progressBarRef.current) return;
@@ -249,6 +254,12 @@ function LandingPageContent() {
       window.removeEventListener("scroll", onNativeScroll);
     };
   }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: theme === "dark" } })
+    );
+  }, [theme]);
 
   // Scroll choreography coupling: pin hero cleanly and track progress across sections
   useGSAP(
@@ -370,6 +381,13 @@ function LandingPageContent() {
 
   return (
     <div ref={pageRef} className="relative min-h-screen bg-[#0B0F10] text-[#F5F7F7] selection:bg-[#3FBFAD] selection:text-[#0B0F10]">
+      {!routeTransition?.hasNavigated && !routeTransition?.isTransitioning ? (
+        <LandingPreloader
+          onDone={() => {
+            if (!reducedMotion) setEntryShutterActive(true);
+          }}
+        />
+      ) : null}
       {entryShutterActive ? (
         <ShutterTransition
           variant="overlay"
@@ -412,113 +430,138 @@ function LandingPageContent() {
       ) : null}
 
       <main id="main-content" tabIndex={-1} className="relative z-10 outline-none">
-        {/* 1. HERO STAGE — Upper showcase window cleanly frames 3D "SEVACONNECT" wordmark above headline & CTAs */}
+        {/* 1. HERO STAGE — Light & dark sweeping ribbon backdrop with variable-weight SevaConnect wordmark */}
         <section
           id="hero"
-          className="relative mx-auto flex min-h-[calc(100vh-4rem)] max-w-7xl flex-col justify-between px-4 pb-28 pt-2 sm:px-8 sm:pb-36 sm:pt-6"
+          className="relative flex min-h-[calc(100vh-4rem)] w-full flex-col justify-between overflow-hidden bg-[#FAFDFC] px-4 pb-28 pt-2 text-[#0B1719] transition-colors duration-300 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-6"
         >
-          {/* Editorial wordmark synthesizing all 7 references: unified typography, flanking eyebrows, accent dot, variable-weight hover & teal mist */}
-          <div
-            id="hero-wordmark-window"
-            className="flex min-h-[116px] w-full flex-1 items-center justify-center gap-6 sm:min-h-[188px] lg:min-h-[208px] lg:gap-12"
-          >
-            <span
-              aria-hidden="true"
-              className="hidden select-none whitespace-nowrap text-xs font-medium uppercase tracking-[0.2em] text-[#9CA8AA] lg:inline-block"
-            >
-              Verified Network
-            </span>
+          <HeroCursorCanvas className="z-0" />
 
-            <div
-              id="hero-wordmark-text"
-              className="flex items-baseline justify-center text-center will-change-transform"
-              style={{ transformOrigin: "center center" }}
-            >
-              <TextPressureHeading
-                as="span"
-                text="SevaConnect"
-                minWeight={290}
-                maxWeight={780}
-                minWidth={84}
-                maxWidth={124}
-                restWeight={420}
-                restWidth={96}
-                radius={280}
-                className="text-[clamp(2.65rem,9.2vw,6.25rem)] tracking-[-0.04em] drop-shadow-[0_0_24px_rgba(63,191,173,0.12)]"
-                getCharClassName={(_ch, idx) =>
-                  idx < 4
-                    ? "text-[#F5F7F7]"
-                    : idx < 7
-                      ? "text-[#E6F7F4]"
-                      : idx < 9
-                        ? "text-[#C4EFE8]"
-                        : "text-[#92E3D7]"
-                }
-              />
-              <span
-                aria-hidden="true"
-                className="ml-0.5 inline-block h-[0.14em] w-[0.14em] shrink-0 rounded-full bg-[#F28C28] text-[clamp(2.65rem,9.2vw,6.25rem)] shadow-[0_0_16px_rgba(242,140,40,0.45)]"
-              />
+          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between">
+            {/* Top status bar matching the civic showcase header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#284245] dark:text-[#9CA8AA] sm:text-xs">
+              <div className="inline-flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full border border-[#F28C28] bg-[#F28C28]/20" aria-hidden="true" />
+                <span>SevaConnect · Verified NGO Portal</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="rounded-full bg-[#3FBFAD]/18 px-3 py-1 text-[#094741] dark:bg-[#3FBFAD]/15 dark:text-[#7CE8DA]">
+                  Pan-India Network
+                </span>
+                <span className="hidden text-[#B45309] dark:text-[#F5A855] sm:inline">
+                  8 Cities · Field Tested
+                </span>
+              </div>
             </div>
 
-            <span
-              aria-hidden="true"
-              className="hidden select-none whitespace-nowrap text-xs font-medium uppercase tracking-[0.2em] text-[#9CA8AA] lg:inline-block"
+            {/* Flanking labels + variable-weight cursor-pressure wordmark */}
+            <div
+              id="hero-wordmark-window"
+              className="flex min-h-[120px] w-full flex-1 items-center justify-center gap-6 sm:min-h-[190px] lg:min-h-[212px] lg:justify-between lg:gap-12"
             >
-              Pan-India Chapters
-            </span>
-          </div>
+              <span
+                aria-hidden="true"
+                className="hidden select-none whitespace-nowrap text-xs font-semibold uppercase tracking-[0.26em] text-[#355054] dark:text-[#9CA8AA] lg:inline-block"
+              >
+                We Are
+              </span>
 
-          <div className="mx-auto flex w-full max-w-5xl flex-col items-center space-y-3 text-center sm:space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#3FBFAD]/35 bg-[#11171A]/90 px-3 py-1 backdrop-blur-md sm:gap-2.5 sm:px-4 sm:py-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#F28C28]" aria-hidden="true" />
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#3FBFAD] sm:text-sm">
-                Verified NGO &amp; Volunteer Network
+              <div
+                id="hero-wordmark-text"
+                className="flex items-baseline justify-center text-center will-change-transform"
+                style={{ transformOrigin: "center center" }}
+              >
+                <TextPressureHeading
+                  as="span"
+                  text="SevaConnect"
+                  minWeight={220}
+                  maxWeight={860}
+                  minWidth={78}
+                  maxWidth={130}
+                  restWeight={460}
+                  restWidth={98}
+                  radius={310}
+                  className="text-[clamp(2.65rem,9.2vw,6.4rem)] tracking-[-0.04em]"
+                  getCharClassName={(_ch, idx) =>
+                    idx < 4
+                      ? "text-[#0B1F22] dark:text-[#F5F7F7]"
+                      : idx < 8
+                        ? "text-[#0A3033] dark:text-[#E6F7F4]"
+                        : "text-[#09292B] dark:text-[#A9ECE2]"
+                  }
+                />
+                <span
+                  aria-hidden="true"
+                  className="ml-0.5 inline-block h-[0.13em] w-[0.13em] shrink-0 rounded-full bg-[#F28C28] text-[clamp(2.65rem,9.2vw,6.4rem)] shadow-[0_0_16px_rgba(242,140,40,0.45)]"
+                />
+              </div>
+
+              <span
+                aria-hidden="true"
+                className="hidden select-none whitespace-nowrap text-xs font-semibold uppercase tracking-[0.26em] text-[#355054] dark:text-[#9CA8AA] lg:inline-block"
+              >
+                Est. 2026
               </span>
             </div>
 
-            <RevealText
-              immediate
-              as="h1"
-              tokens={[
-                { text: "Connecting NGOs and communities through" },
-                { text: "verified field experiences", highlight: true }
-              ]}
-              className="font-display text-[1.75rem] font-extrabold leading-[1.08] tracking-tight text-[#F5F7F7] sm:text-5xl xl:text-[3.25rem]"
-            />
+            <div className="mx-auto flex w-full max-w-5xl flex-col items-center space-y-3 text-center sm:space-y-5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#0D6B61]/25 bg-white/80 px-3 py-1 backdrop-blur-md dark:border-[#3FBFAD]/35 dark:bg-[#11171A]/90 sm:gap-2.5 sm:px-4 sm:py-1.5">
+                <span className="h-2 w-2 rounded-full bg-[#F28C28]" aria-hidden="true" />
+                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#094741] dark:text-[#3FBFAD] sm:text-sm">
+                  Verified NGO &amp; Volunteer Network
+                </span>
+              </div>
 
-            <p className="max-w-2xl text-sm leading-relaxed text-[#D2DCDE] sm:text-base lg:text-lg">
-              Discover vetted local drives within reach, check in cleanly at the venue, and build an audited record of every community hour you serve.
-            </p>
+              <RevealText
+                immediate
+                as="h1"
+                tokens={[
+                  { text: "Connecting NGOs and communities through" },
+                  { text: "verified field experiences", highlight: true }
+                ]}
+                className="font-display text-[1.75rem] font-extrabold leading-[1.08] tracking-tight text-[#0B1719] dark:text-[#F5F7F7] sm:text-5xl xl:text-[3.25rem]"
+              />
 
-            {/* Clear CTA hierarchy with equal h-12 height */}
-            <div className="flex w-full flex-col items-center justify-center gap-2.5 pt-1 sm:w-auto sm:flex-row sm:gap-4">
-              <MagneticButton variant="primary" to="/register" cursorLabel="Apply">
-                Apply to Volunteer
-              </MagneticButton>
+              <p className="max-w-2xl text-sm leading-relaxed text-[#243B3E] dark:text-[#D2DCDE] sm:text-base lg:text-lg">
+                Discover vetted local drives within reach, check in cleanly at the venue, and build an audited record of every community hour you serve.
+              </p>
 
-              <MagneticButton
-                variant="secondary"
-                to="/nearby"
-                cursorLabel="Explore"
-                icon={<MapPin className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />}
-              >
-                Explore Nearby Events
-              </MagneticButton>
+              {/* Clear CTA hierarchy with equal h-12 height */}
+              <div className="flex w-full flex-col items-center justify-center gap-2.5 pt-1 sm:w-auto sm:flex-row sm:gap-4">
+                <MagneticButton variant="primary" to="/register" cursorLabel="Apply">
+                  Apply to Volunteer
+                </MagneticButton>
 
-              <MagneticButton variant="tertiary" to="/login" cursorLabel="Sign In">
-                Member Sign In
-              </MagneticButton>
-            </div>
+                <MagneticButton
+                  variant="secondary"
+                  to="/nearby"
+                  cursorLabel="Explore"
+                  icon={<MapPin className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />}
+                >
+                  Explore Nearby Events
+                </MagneticButton>
 
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => smoothScrollTo("#who-we-are")}
-                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#11171A]/80 px-4 py-2 text-sm font-semibold uppercase tracking-[0.08em] text-[#E5ECEC] transition duration-300 hover:border-[#3FBFAD] hover:text-[#3FBFAD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
-              >
-                <span>Scroll to Next Section</span>
-              </button>
+                <MagneticButton variant="tertiary" to="/login" cursorLabel="Sign In">
+                  Member Sign In
+                </MagneticButton>
+              </div>
+
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => smoothScrollTo("#who-we-are")}
+                  className="text-xs font-semibold tracking-[0.14em] text-[#284245] transition hover:text-[#0D6B61] dark:text-[#9CA8AA] dark:hover:text-[#3FBFAD] sm:text-sm"
+                >
+                  Scroll to Explore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => smoothScrollTo("#who-we-are")}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#0D4F49]/25 bg-[#0B2225] px-4 py-2 text-xs font-semibold tracking-[0.06em] text-white shadow-md transition duration-300 hover:border-[#3FBFAD] hover:text-[#7CE8DA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] dark:border-white/20 dark:bg-[#11171A]/85 sm:text-sm"
+                >
+                  <span>Scroll down &amp; dive in ↓</span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -691,6 +734,11 @@ function LandingPageContent() {
         </section>
 
         <ShutterTransition variant="band" className="border-t border-white/10" />
+
+        {/* EXPANDABLE VERIFICATION STAGE & REGIONAL WAVE SLIDER */}
+        <ScrollExpandPortal />
+        <MorphDriveSlider />
+        <ProcessAccordion />
 
         {/* 3. VOLUNTEERS & FIELD WORKFLOWS SECTION — Morph Target: Group of People */}
         <section
@@ -889,6 +937,9 @@ function LandingPageContent() {
 
         {/* 6. CLOSING FLUTED-GLASS CTA BAND */}
         <PeachFlutedCtaBand />
+
+        {/* 7. KEEP SCROLLING TO NEARBY MAP */}
+        <KeepScrollingNextPage nextPath="/nearby" labelEn="nearby map" />
       </main>
 
       {/* 7. CLEAN FOOTER WITH GENEROUS DOCK CLEARANCE */}

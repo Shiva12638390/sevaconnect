@@ -266,8 +266,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     href="#nearby-section"
                     className={`seva-nav-draw whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] ${
                       activeLandingSection === "nearby-section"
-                        ? "font-semibold text-[#3FBFAD]"
-                        : "text-[#E5ECEC] hover:text-[#F28C28]"
+                        ? landingHeaderDark
+                          ? "font-semibold text-[#3FBFAD]"
+                          : "font-semibold text-[#0D6B61]"
+                        : landingHeaderDark
+                          ? "text-[#E5ECEC] hover:text-[#F28C28]"
+                          : "text-[#132A2E] hover:text-[#0D6B61]"
                     }`}
                   >
                     Nearby
@@ -276,8 +280,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     href="#voices-section"
                     className={`seva-nav-draw whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] ${
                       activeLandingSection === "voices-section"
-                        ? "font-semibold text-[#3FBFAD]"
-                        : "text-[#E5ECEC] hover:text-[#F28C28]"
+                        ? landingHeaderDark
+                          ? "font-semibold text-[#3FBFAD]"
+                          : "font-semibold text-[#0D6B61]"
+                        : landingHeaderDark
+                          ? "text-[#E5ECEC] hover:text-[#F28C28]"
+                          : "text-[#132A2E] hover:text-[#0D6B61]"
                     }`}
                   >
                     Voices

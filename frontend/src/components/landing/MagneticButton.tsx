@@ -99,10 +99,10 @@ export function MagneticButton({
 
   const variantClasses =
     variant === "primary"
-      ? "border border-[#3FBFAD] bg-[#3FBFAD] text-[#0B0F10] hover:shadow-[0_12px_30px_rgba(63,191,173,0.38)]"
+      ? "border border-[#0D6B61] bg-[#0D6B61] text-white shadow-[0_10px_28px_rgba(13,107,97,0.28)] hover:shadow-[0_14px_32px_rgba(13,107,97,0.38)] dark:border-[#3FBFAD] dark:bg-[#3FBFAD] dark:text-[#0B0F10] dark:hover:shadow-[0_12px_30px_rgba(63,191,173,0.38)]"
       : variant === "secondary"
-        ? "border border-white/30 bg-[#12191B]/90 text-[#F5F7F7] hover:border-[#F28C28] hover:shadow-[0_12px_28px_rgba(242,140,40,0.24)]"
-        : "border border-white/15 bg-white/[0.04] text-[#E3EAEA] hover:border-[#3FBFAD]/70 hover:text-white";
+        ? "border border-[#0B1719]/20 bg-white/95 text-[#0B1719] shadow-[0_8px_22px_rgba(11,23,25,0.08)] hover:border-[#F28C28] hover:shadow-[0_12px_28px_rgba(242,140,40,0.22)] dark:border-white/30 dark:bg-[#12191B]/90 dark:text-[#F5F7F7] dark:hover:border-[#F28C28] dark:hover:shadow-[0_12px_28px_rgba(242,140,40,0.24)]"
+        : "border border-[#0D4F49]/30 bg-[#0B2E2B] text-white shadow-[0_8px_22px_rgba(11,46,43,0.22)] hover:border-[#0D6B61] hover:shadow-[0_12px_28px_rgba(13,107,97,0.3)] dark:border-white/15 dark:bg-white/[0.06] dark:text-[#E3EAEA] dark:hover:border-[#3FBFAD]/70 dark:hover:text-white";
 
   const sweepBg =
     variant === "primary"
