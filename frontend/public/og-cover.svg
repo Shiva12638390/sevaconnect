@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="SevaConnect NGO Volunteer Portal">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#061519" />
+      <stop offset="55%" stop-color="#091d22" />
+      <stop offset="100%" stop-color="#13252a" />
+    </linearGradient>
+    <radialGradient id="glowA" cx="82%" cy="18%" r="48%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#14b8a6" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowB" cx="18%" cy="86%" r="46%">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="arc" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0f766e" stop-opacity="0.4" />
+      <stop offset="55%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)" />
+  <rect width="1200" height="630" fill="url(#glowA)" />
+  <rect width="1200" height="630" fill="url(#glowB)" />
+  <g stroke="#2dd4bf" stroke-opacity="0.1" stroke-width="1">
+    <line x1="300" y1="0" x2="300" y2="630" />
+    <line x1="600" y1="0" x2="600" y2="630" />
+    <line x1="900" y1="0" x2="900" y2="630" />
+  </g>
+  <path d="M96 474 C 310 430, 560 510, 820 452 C 950 424, 1040 462, 1104 438" fill="none" stroke="url(#arc)" stroke-width="4" stroke-linecap="round" />
+  <circle cx="820" cy="452" r="9" fill="#f97316" />
+  <text x="96" y="132" fill="#5eead4" font-family="monospace" font-size="20" font-weight="700" letter-spacing="5">SEVACONNECT · VERIFIED NGO PORTAL</text>
+  <text x="96" y="292" fill="#ffffff" font-family="system-ui, sans-serif" font-size="112" font-weight="800" letter-spacing="-3">SevaConnect</text>
+  <text x="96" y="360" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="32" font-weight="500">Connecting NGOs &amp; volunteers across verified field shifts</text>
+  <rect x="96" y="512" width="324" height="50" rx="25" fill="#0f766e" />
+  <text x="134" y="544" fill="#ffffff" font-family="system-ui, sans-serif" font-size="20" font-weight="700">Pan-India · Offline Signed QR</text>
+</svg>

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, ShieldAlert, Upload } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
+import { AuthLenisStage } from "../../components/auth/AuthLenisStage";
 import { PageTransition } from "../../components/motion/MotionPrimitives";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
@@ -12,11 +13,14 @@ import { FieldLabelWithCounter } from "../../components/ui/FieldMeta";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
+import { useToast } from "../../components/ui/ToastProvider";
 import { useAuth } from "../../contexts/AuthContext";
 import {
   EMERGENCY_RELATIONS,
   LANGUAGE_OPTIONS,
   parseAndValidateTagList,
+  registerSchema,
+  sanitizeText,
   SUGGESTED_SKILLS,
   VALIDATION_LIMITS,
   validateAddress,
@@ -28,8 +32,9 @@ import {
   validatePassword,
   validatePhone,
   validatePincode,
-  validateRegisterForm
-} from "../../lib/validation";
+  validateUploadFile,
+  zodToValidationResult
+} from "../../lib/schemas";
 
 const SKILL_SUGGESTIONS = SUGGESTED_SKILLS.map((s) => ({
   value: s,
@@ -47,6 +52,7 @@ const SLOT_OPTIONS = ["morning", "afternoon", "evening"];
 export function RegisterPage() {
   const { t } = useTranslation();
   const { register, refreshUser } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
 
   const fullNameId = useId();
@@ -71,6 +77,7 @@ export function RegisterPage() {
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("New Delhi");
   const [pincode, setPincode] = useState("110001");
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [address, setAddress] = useState("");
   const [skills, setSkills] = useState<string[]>(["teaching"]);
   const [languages, setLanguages] = useState<string[]>(["en", "hi"]);
@@ -80,10 +87,27 @@ export function RegisterPage() {
   const [emergencyRelation, setEmergencyRelation] = useState("");
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [idFile, setIdFile] = useState<File | null>(null);
+  const [idFileError, setIdFileError] = useState("");
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const registerCheck = zodToValidationResult(registerSchema, {
+    fullName,
+    email,
+    password,
+    phone,
+    city,
+    pincode,
+    address,
+    skills,
+    languages,
+    emergencyName,
+    emergencyRelation,
+    emergencyPhone,
+    acceptedTerms
+  });
 
   const toggleItem = (list: string[], val: string, setter: (v: string[]) => void) => {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
@@ -104,24 +128,11 @@ export function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const check = validateRegisterForm({
-      fullName,
-      email,
-      password,
-      phone,
-      city,
-      pincode,
-      address,
-      skills,
-      languages,
-      emergencyName,
-      emergencyRelation,
-      emergencyPhone,
-      acceptedTerms
-    });
-    setFieldErrors(check.errors);
-    if (!check.valid) {
-      setError(check.firstError);
+    setFieldErrors(registerCheck.errors);
+    if (!registerCheck.valid || idFileError) {
+      const firstErr = idFileError || registerCheck.firstError;
+      setError(firstErr);
+      toast({ message: firstErr, tone: "error" });
       return;
     }
 
@@ -130,18 +141,19 @@ export function RegisterPage() {
       await register({
         email: email.trim(),
         password,
-        full_name: fullName.trim(),
+        full_name: sanitizeText(fullName),
         phone: phone.trim(),
-        city: city.trim(),
+        city: sanitizeText(city),
         pincode: pincode.trim(),
-        address: address.trim(),
+        address: sanitizeText(address),
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
         skills,
         languages,
         availability: { days, slots },
         accepted_terms: true,
         emergency_contact: {
-          name: emergencyName.trim(),
-          relation: emergencyRelation.trim(),
+          name: sanitizeText(emergencyName),
+          relation: sanitizeText(emergencyRelation),
           phone: emergencyPhone.trim()
         }
       });
@@ -152,17 +164,29 @@ export function RegisterPage() {
         await apiFetch("/volunteers/me/id-document", { method: "POST", body: fd });
         await refreshUser();
       }
+      toast({ message: "Welcome to SevaConnect! Application submitted.", tone: "success" });
       navigate("/dashboard");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Registration failed.");
+      const msg = err instanceof ApiError ? err.message : "Registration failed.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <PageTransition>
-      <div className="mx-auto w-full min-w-0 max-w-2xl py-4 sm:py-6">
+    <AuthLenisStage
+      badge="Application Steps"
+      chapters={[
+        { id: "reg-identity", label: "Account" },
+        { id: "reg-location", label: "Location & Skills" },
+        { id: "reg-emergency", label: "Safety & ID" },
+        { id: "reg-submit", label: "Confirm" }
+      ]}
+    >
+      <PageTransition>
+        <div className="mx-auto w-full min-w-0 max-w-2xl py-2 sm:py-4">
         <Card>
           <CardContent className="p-5 sm:p-7">
             <div className="border-b border-border pb-4">
@@ -189,7 +213,7 @@ export function RegisterPage() {
 
             <form onSubmit={handleSubmit} noValidate className="mt-6 min-w-0 space-y-6">
               {/* Section 1: Account */}
-              <section className="space-y-4">
+              <section id="reg-identity" className="scroll-mt-24 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-secondary font-mono text-[11px] text-primary">
                     01
@@ -315,7 +339,7 @@ export function RegisterPage() {
               </section>
 
               {/* Section 2: Location & Skills */}
-              <section className="space-y-4 border-t border-border pt-5">
+              <section id="reg-location" className="scroll-mt-24 space-y-4 border-t border-border pt-5">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-secondary font-mono text-[11px] text-primary">
                     02
@@ -340,6 +364,7 @@ export function RegisterPage() {
                   }}
                   onCityBlur={() => setFieldError("city", validateCity(city))}
                   onPincodeBlur={() => setFieldError("pincode", validatePincode(pincode))}
+                  onCoordsResolved={(lat, lng) => setCoords({ lat, lng })}
                 />
 
                 <div className="min-w-0">
@@ -417,7 +442,7 @@ export function RegisterPage() {
               </section>
 
               {/* Section 3: Availability & Safety */}
-              <section className="space-y-4 border-t border-border pt-5">
+              <section id="reg-emergency" className="scroll-mt-24 space-y-4 border-t border-border pt-5">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-secondary font-mono text-[11px] text-primary">
                     03
@@ -439,7 +464,7 @@ export function RegisterPage() {
                             onClick={() => toggleItem(days, d, setDays)}
                             className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold uppercase transition-colors ${
                               active
-                                ? "bg-teal-700 text-white shadow-sm"
+                                ? "bg-[#0A5C53] text-white shadow-sm dark:bg-[#3FBFAD] dark:text-[#06201C]"
                                 : "border border-border bg-card text-foreground/80 hover:bg-muted"
                             }`}
                           >
@@ -462,7 +487,7 @@ export function RegisterPage() {
                             onClick={() => toggleItem(slots, sl, setSlots)}
                             className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold capitalize transition-colors ${
                               active
-                                ? "bg-teal-700 text-white shadow-sm"
+                                ? "bg-[#0A5C53] text-white shadow-sm dark:bg-[#3FBFAD] dark:text-[#06201C]"
                                 : "border border-border bg-card text-foreground/80 hover:bg-muted"
                             }`}
                           >
@@ -567,13 +592,35 @@ export function RegisterPage() {
                       id={idUploadId}
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png,.webp"
-                      onChange={(e) => setIdFile(e.target.files?.[0] || null)}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        if (!file) {
+                          setIdFile(null);
+                          setIdFileError("");
+                          return;
+                        }
+                        const fileErr = validateUploadFile(file, { label: "ID Document" });
+                        if (fileErr) {
+                          setIdFile(null);
+                          setIdFileError(fileErr);
+                          toast({ message: fileErr, tone: "error" });
+                          e.target.value = "";
+                        } else {
+                          setIdFile(file);
+                          setIdFileError("");
+                        }
+                      }}
                       className="w-full min-w-0 text-xs file:mr-3 file:rounded-full file:border-0 file:bg-secondary file:px-3 file:py-1 file:text-xs file:font-semibold file:text-secondary-foreground"
                     />
                   </div>
+                  {idFileError && (
+                    <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                      {idFileError}
+                    </p>
+                  )}
                 </div>
 
-                <div className="min-w-0 rounded-2xl border border-border bg-muted/30 p-3.5">
+                <div id="reg-submit" className="scroll-mt-24 min-w-0 rounded-2xl border border-border bg-muted/30 p-3.5">
                   <label htmlFor={termsId} className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-foreground/90">
                     <input
                       id={termsId}
@@ -613,7 +660,13 @@ export function RegisterPage() {
                 </div>
               </section>
 
-              <Button type="submit" loading={submitting} size="lg" className="w-full">
+              <Button
+                type="submit"
+                loading={submitting}
+                disabled={!registerCheck.valid || Boolean(idFileError)}
+                size="lg"
+                className="w-full"
+              >
                 Submit Onboarding Application
               </Button>
             </form>
@@ -628,5 +681,6 @@ export function RegisterPage() {
         </Card>
       </div>
     </PageTransition>
+    </AuthLenisStage>
   );
 }

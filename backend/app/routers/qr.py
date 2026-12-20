@@ -1,8 +1,11 @@
-from datetime import timedelta, timezone
+from datetime import timedelta
+import jwt
+from jwt import PyJWTError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 
+from app.config import get_settings
 from app.dependencies import (
     assert_event_staff,
     get_coordinator_event_ids,
@@ -19,23 +22,41 @@ from app.models.schemas import (
     serialize_qr_scan,
     serialize_user,
 )
+from app.services.attendance_service import (
+    assert_no_overlapping_attendance,
+    calculate_capped_hours,
+    normalize_attendance_method,
+)
 from app.services.audit_service import log_audit
 from app.services.qr_service import (
     issue_event_qr_token,
+    issue_single_use_attendance_pass,
     issue_volunteer_qr_token,
     record_qr_scan,
+    redeem_single_use_jti,
     render_qr_data_uri,
+    verify_attendance_pass_token,
     verify_event_qr_token,
     verify_volunteer_qr_token,
 )
 from app.services.rate_limit_service import get_client_ip
-from app.services.security import utcnow
+from app.services.time_service import ensure_utc, utcnow
 
 router = APIRouter(prefix="/api/qr", tags=["qr"])
 
 
-def _ensure_aware(dt):
-    return dt.replace(tzinfo=timezone.utc) if dt and dt.tzinfo is None else dt
+def _peek_qr_typ(raw_token: str) -> str | None:
+    settings = get_settings()
+    try:
+        claims = jwt.decode(
+            raw_token,
+            settings.QR_HMAC_SECRET,
+            algorithms=["HS256"],
+            options={"verify_exp": False},
+        )
+        return claims.get("typ")
+    except PyJWTError:
+        return None
 
 
 @router.get("/my-id-token")
@@ -78,6 +99,8 @@ async def rotate_my_id_qr(
         resource_type="user",
         resource_id=oid_str(volunteer["_id"]),
         details={"new_version": updated["qr_version"]},
+        before_value={"qr_version": int(volunteer.get("qr_version", 1))},
+        after_value={"qr_version": updated["qr_version"]},
         ip_address=get_client_ip(request),
     )
     return {
@@ -152,6 +175,46 @@ async def get_event_qr(
     }
 
 
+@router.get("/events/{event_id}/pass")
+async def get_volunteer_event_attendance_pass(
+    event_id: str,
+    volunteer: dict = Depends(require_approved_volunteer),
+    db: AsyncIOMotorDatabase = Depends(get_db),
+):
+    ev_oid = parse_oid(event_id)
+    if not ev_oid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
+    event_doc = await db.events.find_one({"_id": ev_oid})
+    if not event_doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
+
+    if event_doc.get("status") in ("completed", "cancelled", "draft") or ensure_utc(event_doc["end_at"]) <= utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Event has already ended or is closed.",
+        )
+
+    approved_app = await db.applications.find_one(
+        {"event_id": ev_oid, "volunteer_id": volunteer["_id"], "status": "approved"}
+    )
+    if not approved_app:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="An approved application for this event is required to generate an attendance pass.",
+        )
+
+    token, exp, valid_from, valid_until = issue_single_use_attendance_pass(event_doc, volunteer)
+    return {
+        "event_id": event_id,
+        "event_title": event_doc["title"],
+        "token": token,
+        "qr_data_uri": render_qr_data_uri(token),
+        "valid_from": valid_from,
+        "valid_until": valid_until,
+        "expires_at": exp,
+    }
+
+
 @router.post("/events/{event_id}/rotate")
 async def rotate_event_qr(
     event_id: str,
@@ -215,11 +278,61 @@ async def scan_volunteer_qr(
 
     ip = get_client_ip(request)
     geo = {"lat": payload.lat, "lng": payload.lng} if payload.lat is not None and payload.lng is not None else None
-    vol, claims, outcome, reason = await verify_volunteer_qr_token(db, payload.qr_token)
-    if outcome != "success" or not vol:
+    now = utcnow()
+    ev_start = ensure_utc(event_doc["start_at"])
+    ev_end = ensure_utc(event_doc["end_at"])
+
+    if event_doc.get("status") in ("completed", "cancelled", "draft") or not (
+        ev_start - timedelta(minutes=30) <= now <= ev_end
+    ):
+        reason = "QR scanning is only active from 30 minutes before event start until event end."
         await record_qr_scan(
             db,
             scan_type="volunteer_checkin",
+            jti=None,
+            token_version=None,
+            actor_user_id=staff["_id"],
+            target_user_id=None,
+            event_id=ev_oid,
+            outcome="outside_window",
+            reason=reason,
+            geo=geo,
+            ip_address=ip,
+        )
+        await log_audit(
+            db,
+            actor_id=oid_str(staff["_id"]),
+            actor_role=staff["role"],
+            action="qr_scan_rejected",
+            resource_type="event",
+            resource_id=payload.event_id,
+            details={"outcome": "outside_window", "reason": reason},
+            ip_address=ip,
+        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+    token_typ = _peek_qr_typ(payload.qr_token)
+    is_pass = token_typ == "attendance_pass"
+    if is_pass:
+        vol, _, claims, outcome, reason = await verify_attendance_pass_token(
+            db,
+            payload.qr_token,
+            expected_event_id=payload.event_id,
+            redeem=True,
+            lat=payload.lat,
+            lng=payload.lng,
+        )
+        att_method = normalize_attendance_method("attendance_pass")
+        scan_type_base = "attendance_pass"
+    else:
+        vol, claims, outcome, reason = await verify_volunteer_qr_token(db, payload.qr_token)
+        att_method = normalize_attendance_method("admin_qr")
+        scan_type_base = "volunteer_checkin"
+
+    if outcome != "success" or not vol:
+        await record_qr_scan(
+            db,
+            scan_type=scan_type_base,
             jti=claims.get("jti") if claims else None,
             token_version=claims.get("ver") if claims else None,
             actor_user_id=staff["_id"],
@@ -230,21 +343,34 @@ async def scan_volunteer_qr(
             geo=geo,
             ip_address=ip,
         )
-        code = status.HTTP_403_FORBIDDEN if outcome == "revoked" else status.HTTP_400_BAD_REQUEST
+        await log_audit(
+            db,
+            actor_id=oid_str(staff["_id"]),
+            actor_role=staff["role"],
+            action="qr_scan_rejected",
+            resource_type="qr_scan",
+            resource_id=payload.event_id,
+            details={"outcome": outcome, "reason": reason, "scan_type": scan_type_base},
+            ip_address=ip,
+        )
+        if outcome == "duplicate":
+            code = status.HTTP_409_CONFLICT
+        elif outcome in ("revoked", "outside_geofence", "outside_window"):
+            code = status.HTTP_403_FORBIDDEN
+        else:
+            code = status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=code, detail=reason)
 
-    scan_time = _ensure_aware(payload.scanned_at_offline) if payload.scanned_at_offline else utcnow()
-
-    # Check open attendance session for check-out vs check-in
+    scan_time = ensure_utc(payload.scanned_at_offline) if payload.scanned_at_offline else now
     open_att = await db.attendance.find_one(
         {"event_id": ev_oid, "volunteer_id": vol["_id"], "check_out_at": None},
         sort=[("check_in_at", -1)],
     )
 
     if open_att and payload.action in ("auto", "checkout"):
-        check_in_at = _ensure_aware(open_att["check_in_at"])
-        # Prevent accidental rapid double-scan within 60 seconds unless offline timestamp is explicitly later
+        check_in_at = ensure_utc(open_att["check_in_at"])
         if (scan_time - check_in_at).total_seconds() < 60:
+            reason = "Duplicate scan within 60-second cooldown."
             await record_qr_scan(
                 db,
                 scan_type="volunteer_checkout",
@@ -254,8 +380,18 @@ async def scan_volunteer_qr(
                 target_user_id=vol["_id"],
                 event_id=ev_oid,
                 outcome="duplicate",
-                reason="Duplicate scan within 60-second cooldown.",
+                reason=reason,
                 geo=geo,
+                ip_address=ip,
+            )
+            await log_audit(
+                db,
+                actor_id=oid_str(staff["_id"]),
+                actor_role=staff["role"],
+                action="qr_scan_duplicate",
+                resource_type="attendance",
+                resource_id=oid_str(open_att["_id"]),
+                details={"event_id": payload.event_id, "volunteer_id": oid_str(vol["_id"]), "reason": reason},
                 ip_address=ip,
             )
             raise HTTPException(
@@ -263,15 +399,70 @@ async def scan_volunteer_qr(
                 detail="Volunteer was just scanned in (<60s ago). Wait before checking out.",
             )
 
-        hours = max(0.05, round((scan_time - check_in_at).total_seconds() / 3600.0, 2))
+        if not is_pass:
+            redeemed = await redeem_single_use_jti(
+                db,
+                f"vol_qr:{claims['jti']}:{oid_str(ev_oid)}:checkout",
+                event_id=ev_oid,
+                user_id=vol["_id"],
+                expires_at=ev_end + timedelta(hours=2),
+            )
+            if not redeemed:
+                reason = "This volunteer QR checkout has already been redeemed for this event."
+                await record_qr_scan(
+                    db,
+                    scan_type="volunteer_checkout",
+                    jti=claims.get("jti"),
+                    token_version=claims.get("ver"),
+                    actor_user_id=staff["_id"],
+                    target_user_id=vol["_id"],
+                    event_id=ev_oid,
+                    outcome="duplicate",
+                    reason=reason,
+                    geo=geo,
+                    ip_address=ip,
+                )
+                await log_audit(
+                    db,
+                    actor_id=oid_str(staff["_id"]),
+                    actor_role=staff["role"],
+                    action="qr_scan_duplicate",
+                    resource_type="attendance",
+                    resource_id=oid_str(open_att["_id"]),
+                    details={"event_id": payload.event_id, "volunteer_id": oid_str(vol["_id"]), "reason": reason},
+                    ip_address=ip,
+                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+        await assert_no_overlapping_attendance(
+            db,
+            vol["_id"],
+            check_in_at,
+            scan_time,
+            exclude_att_oid=open_att["_id"],
+        )
+        hours = calculate_capped_hours(check_in_at, scan_time, ev_start, ev_end)
+        eff_in = max(check_in_at, ev_start)
+        eff_out = min(scan_time, ev_end)
+        if eff_out > eff_in and hours == 0.0:
+            hours = 0.05
+
         updated_att = await db.attendance.find_one_and_update(
             {"_id": open_att["_id"], "check_out_at": None},
-            {"$set": {"check_out_at": scan_time, "duration_hours": hours, "checked_out_by": staff["_id"]}},
+            {
+                "$set": {
+                    "check_out_at": scan_time,
+                    "duration_hours": hours,
+                    "checked_out_by": staff["_id"],
+                    "checkout_method": att_method,
+                    "updated_at": now,
+                }
+            },
             return_document=ReturnDocument.AFTER,
         )
         await record_qr_scan(
             db,
-            scan_type="volunteer_checkout",
+            scan_type="attendance_pass" if is_pass else "volunteer_checkout",
             jti=claims.get("jti"),
             token_version=claims.get("ver"),
             actor_user_id=staff["_id"],
@@ -280,6 +471,18 @@ async def scan_volunteer_qr(
             outcome="success",
             reason=f"Checked out ({hours} hrs).",
             geo=geo,
+            ip_address=ip,
+        )
+        await log_audit(
+            db,
+            actor_id=oid_str(staff["_id"]),
+            actor_role=staff["role"],
+            action="qr_volunteer_checkout",
+            resource_type="attendance",
+            resource_id=oid_str(updated_att["_id"]),
+            details={"event_id": payload.event_id, "volunteer_id": oid_str(vol["_id"]), "hours": hours, "method": att_method},
+            before_value={"check_out_at": None, "duration_hours": float(open_att.get("duration_hours", 0.0))},
+            after_value={"check_out_at": scan_time.isoformat(), "duration_hours": hours, "checkout_method": att_method},
             ip_address=ip,
         )
         return {
@@ -295,6 +498,42 @@ async def scan_volunteer_qr(
     if open_att and payload.action == "checkin":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Volunteer is already checked in for this event.")
 
+    if not is_pass:
+        redeemed = await redeem_single_use_jti(
+            db,
+            f"vol_qr:{claims['jti']}:{oid_str(ev_oid)}:checkin",
+            event_id=ev_oid,
+            user_id=vol["_id"],
+            expires_at=ev_end + timedelta(hours=2),
+        )
+        if not redeemed:
+            reason = "This volunteer QR check-in has already been redeemed for this event."
+            await record_qr_scan(
+                db,
+                scan_type="volunteer_checkin",
+                jti=claims.get("jti"),
+                token_version=claims.get("ver"),
+                actor_user_id=staff["_id"],
+                target_user_id=vol["_id"],
+                event_id=ev_oid,
+                outcome="duplicate",
+                reason=reason,
+                geo=geo,
+                ip_address=ip,
+            )
+            await log_audit(
+                db,
+                actor_id=oid_str(staff["_id"]),
+                actor_role=staff["role"],
+                action="qr_scan_duplicate",
+                resource_type="qr_scan",
+                resource_id=payload.event_id,
+                details={"event_id": payload.event_id, "volunteer_id": oid_str(vol["_id"]), "reason": reason},
+                ip_address=ip,
+            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+    await assert_no_overlapping_attendance(db, vol["_id"], scan_time, None)
     att_doc = {
         "event_id": ev_oid,
         "shift_id": shift_oid,
@@ -302,26 +541,38 @@ async def scan_volunteer_qr(
         "check_in_at": scan_time,
         "check_out_at": None,
         "duration_hours": 0.0,
-        "method": "admin_qr",
+        "method": att_method,
         "checked_in_by": staff["_id"],
         "approval_status": "pending",
         "approved_by": None,
-        "notes": "QR scan check-in",
-        "created_at": utcnow(),
+        "notes": "Attendance pass QR check-in" if is_pass else "QR scan check-in",
+        "created_at": now,
+        "updated_at": now,
     }
     res = await db.attendance.insert_one(att_doc)
     att_doc["_id"] = res.inserted_id
     await record_qr_scan(
         db,
-        scan_type="volunteer_checkin",
+        scan_type="attendance_pass" if is_pass else "volunteer_checkin",
         jti=claims.get("jti"),
         token_version=claims.get("ver"),
         actor_user_id=staff["_id"],
         target_user_id=vol["_id"],
         event_id=ev_oid,
         outcome="success",
-        reason="Checked in via Volunteer QR.",
+        reason="Checked in via Attendance Pass QR." if is_pass else "Checked in via Volunteer QR.",
         geo=geo,
+        ip_address=ip,
+    )
+    await log_audit(
+        db,
+        actor_id=oid_str(staff["_id"]),
+        actor_role=staff["role"],
+        action="qr_volunteer_checkin",
+        resource_type="attendance",
+        resource_id=oid_str(att_doc["_id"]),
+        details={"event_id": payload.event_id, "volunteer_id": oid_str(vol["_id"]), "method": att_method},
+        after_value={"check_in_at": scan_time.isoformat(), "method": att_method, "approval_status": "pending"},
         ip_address=ip,
     )
     return {
@@ -341,17 +592,37 @@ async def volunteer_self_checkin(
 ):
     ip = get_client_ip(request)
     geo = {"lat": payload.lat, "lng": payload.lng} if payload.lat is not None and payload.lng is not None else None
-    event_doc, claims, outcome, reason = await verify_event_qr_token(
-        db,
-        payload.qr_token,
-        volunteer,
-        lat=payload.lat,
-        lng=payload.lng,
-    )
+    token_typ = _peek_qr_typ(payload.qr_token)
+    is_pass = token_typ == "attendance_pass"
+
+    if is_pass:
+        pass_vol, event_doc, claims, outcome, reason = await verify_attendance_pass_token(
+            db,
+            payload.qr_token,
+            redeem=True,
+            lat=payload.lat,
+            lng=payload.lng,
+        )
+        if outcome == "success" and pass_vol and pass_vol["_id"] != volunteer["_id"]:
+            outcome = "invalid"
+            reason = "Attendance pass belongs to a different volunteer."
+        att_method = normalize_attendance_method("attendance_pass")
+        scan_type = "attendance_pass"
+    else:
+        event_doc, claims, outcome, reason = await verify_event_qr_token(
+            db,
+            payload.qr_token,
+            volunteer,
+            lat=payload.lat,
+            lng=payload.lng,
+        )
+        att_method = normalize_attendance_method("self_qr")
+        scan_type = "event_self_checkin"
+
     if outcome != "success" or not event_doc:
         await record_qr_scan(
             db,
-            scan_type="event_self_checkin",
+            scan_type=scan_type,
             jti=claims.get("jti") if claims else None,
             token_version=claims.get("ver") if claims else None,
             actor_user_id=volunteer["_id"],
@@ -362,41 +633,116 @@ async def volunteer_self_checkin(
             geo=geo,
             ip_address=ip,
         )
-        code = status.HTTP_403_FORBIDDEN if outcome in ("revoked", "outside_geofence", "outside_window", "invalid") else status.HTTP_400_BAD_REQUEST
+        await log_audit(
+            db,
+            actor_id=oid_str(volunteer["_id"]),
+            actor_role="volunteer",
+            action="qr_self_checkin_rejected",
+            resource_type="qr_scan",
+            resource_id=oid_str(event_doc["_id"]) if event_doc else None,
+            details={"outcome": outcome, "reason": reason, "scan_type": scan_type},
+            ip_address=ip,
+        )
+        if outcome == "duplicate":
+            code = status.HTTP_409_CONFLICT
+        elif outcome in ("revoked", "outside_geofence", "outside_window", "invalid"):
+            code = status.HTTP_403_FORBIDDEN
+        else:
+            code = status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=code, detail=reason)
 
     now = utcnow()
+    ev_start = ensure_utc(event_doc["start_at"])
+    ev_end = ensure_utc(event_doc["end_at"])
+
     open_att = await db.attendance.find_one(
         {"event_id": event_doc["_id"], "volunteer_id": volunteer["_id"], "check_out_at": None},
         sort=[("check_in_at", -1)],
     )
     if open_att:
-        check_in_at = _ensure_aware(open_att["check_in_at"])
+        check_in_at = ensure_utc(open_att["check_in_at"])
         if (now - check_in_at).total_seconds() < 60:
+            reason = "Duplicate self-scan within 60s."
             await record_qr_scan(
                 db,
-                scan_type="event_self_checkin",
+                scan_type=scan_type,
                 jti=claims.get("jti"),
                 token_version=claims.get("ver"),
                 actor_user_id=volunteer["_id"],
                 target_user_id=volunteer["_id"],
                 event_id=event_doc["_id"],
                 outcome="duplicate",
-                reason="Duplicate self-scan within 60s.",
+                reason=reason,
                 geo=geo,
+                ip_address=ip,
+            )
+            await log_audit(
+                db,
+                actor_id=oid_str(volunteer["_id"]),
+                actor_role="volunteer",
+                action="qr_self_checkin_duplicate",
+                resource_type="attendance",
+                resource_id=oid_str(open_att["_id"]),
+                details={"event_id": oid_str(event_doc["_id"]), "reason": reason},
                 ip_address=ip,
             )
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already checked in just now.")
 
-        hours = max(0.05, round((now - check_in_at).total_seconds() / 3600.0, 2))
+        if not is_pass:
+            bucket = int(now.timestamp() // 60)
+            redeemed = await redeem_single_use_jti(
+                db,
+                f"event_qr:{claims['jti']}:{oid_str(volunteer['_id'])}:checkout:{bucket}",
+                event_id=event_doc["_id"],
+                user_id=volunteer["_id"],
+                expires_at=now + timedelta(minutes=5),
+            )
+            if not redeemed:
+                reason = "Duplicate self check-out scan."
+                await record_qr_scan(
+                    db,
+                    scan_type=scan_type,
+                    jti=claims.get("jti"),
+                    token_version=claims.get("ver"),
+                    actor_user_id=volunteer["_id"],
+                    target_user_id=volunteer["_id"],
+                    event_id=event_doc["_id"],
+                    outcome="duplicate",
+                    reason=reason,
+                    geo=geo,
+                    ip_address=ip,
+                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+        await assert_no_overlapping_attendance(
+            db,
+            volunteer["_id"],
+            check_in_at,
+            now,
+            exclude_att_oid=open_att["_id"],
+        )
+        hours = calculate_capped_hours(check_in_at, now, ev_start, ev_end)
+        eff_in = max(check_in_at, ev_start)
+        eff_out = min(now, ev_end)
+        if eff_out > eff_in and hours == 0.0:
+            hours = 0.05
+
         updated_att = await db.attendance.find_one_and_update(
             {"_id": open_att["_id"], "check_out_at": None},
-            {"$set": {"check_out_at": now, "duration_hours": hours}},
+            {
+                "$set": {
+                    "check_out_at": now,
+                    "duration_hours": hours,
+                    "checkout_method": att_method,
+                    "checked_out_by": volunteer["_id"],
+                    "updated_at": now,
+                }
+            },
             return_document=ReturnDocument.AFTER,
         )
         await record_qr_scan(
             db,
-            scan_type="event_self_checkin",
+            scan_type=scan_type,
             jti=claims.get("jti"),
             token_version=claims.get("ver"),
             actor_user_id=volunteer["_id"],
@@ -407,6 +753,18 @@ async def volunteer_self_checkin(
             geo=geo,
             ip_address=ip,
         )
+        await log_audit(
+            db,
+            actor_id=oid_str(volunteer["_id"]),
+            actor_role="volunteer",
+            action="qr_self_checkout",
+            resource_type="attendance",
+            resource_id=oid_str(updated_att["_id"]),
+            details={"event_id": oid_str(event_doc["_id"]), "hours": hours, "method": att_method},
+            before_value={"check_out_at": None, "duration_hours": float(open_att.get("duration_hours", 0.0))},
+            after_value={"check_out_at": now.isoformat(), "duration_hours": hours, "checkout_method": att_method},
+            ip_address=ip,
+        )
         return {
             "action": "checkout",
             "event_title": event_doc["title"],
@@ -414,6 +772,33 @@ async def volunteer_self_checkin(
             "message": f"Self check-out recorded ({hours} hrs pending approval).",
         }
 
+    if not is_pass:
+        bucket = int(now.timestamp() // 60)
+        redeemed = await redeem_single_use_jti(
+            db,
+            f"event_qr:{claims['jti']}:{oid_str(volunteer['_id'])}:checkin:{bucket}",
+            event_id=event_doc["_id"],
+            user_id=volunteer["_id"],
+            expires_at=now + timedelta(minutes=5),
+        )
+        if not redeemed:
+            reason = "Duplicate self check-in scan."
+            await record_qr_scan(
+                db,
+                scan_type=scan_type,
+                jti=claims.get("jti"),
+                token_version=claims.get("ver"),
+                actor_user_id=volunteer["_id"],
+                target_user_id=volunteer["_id"],
+                event_id=event_doc["_id"],
+                outcome="duplicate",
+                reason=reason,
+                geo=geo,
+                ip_address=ip,
+            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+    await assert_no_overlapping_attendance(db, volunteer["_id"], now, None)
     shift_oid = parse_oid(payload.shift_id) if payload.shift_id else None
     att_doc = {
         "event_id": event_doc["_id"],
@@ -422,18 +807,19 @@ async def volunteer_self_checkin(
         "check_in_at": now,
         "check_out_at": None,
         "duration_hours": 0.0,
-        "method": "self_qr",
+        "method": att_method,
         "checked_in_by": volunteer["_id"],
         "approval_status": "pending",
         "approved_by": None,
-        "notes": "Self check-in via Event QR",
+        "notes": "Self check-in via Attendance Pass QR" if is_pass else "Self check-in via Event QR",
         "created_at": now,
+        "updated_at": now,
     }
     res = await db.attendance.insert_one(att_doc)
     att_doc["_id"] = res.inserted_id
     await record_qr_scan(
         db,
-        scan_type="event_self_checkin",
+        scan_type=scan_type,
         jti=claims.get("jti"),
         token_version=claims.get("ver"),
         actor_user_id=volunteer["_id"],
@@ -442,6 +828,17 @@ async def volunteer_self_checkin(
         outcome="success",
         reason="Self check-in recorded.",
         geo=geo,
+        ip_address=ip,
+    )
+    await log_audit(
+        db,
+        actor_id=oid_str(volunteer["_id"]),
+        actor_role="volunteer",
+        action="qr_self_checkin",
+        resource_type="attendance",
+        resource_id=oid_str(att_doc["_id"]),
+        details={"event_id": oid_str(event_doc["_id"]), "method": att_method},
+        after_value={"check_in_at": now.isoformat(), "method": att_method, "approval_status": "pending"},
         ip_address=ip,
     )
     return {

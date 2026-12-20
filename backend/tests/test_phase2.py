@@ -60,8 +60,13 @@ async def test_qr_grace_period_vs_immediate_revocation_and_suspension(client, te
     coord = await login_as(client, "coord.north@sevaconnect.org")
     priya = await login_as(client, "priya.sharma@example.org")
 
-    events = (await client.get("/api/events?assigned_only=true", headers=auth_headers(coord["access_token"]))).json()["items"]
+    events = (await client.get("/api/events?assigned_only=true&bucket=upcoming", headers=auth_headers(coord["access_token"]))).json()["items"]
     delhi_ev = events[0]
+    now = datetime.now(timezone.utc)
+    await test_db.events.update_one(
+        {"_id": ObjectId(delhi_ev["id"])},
+        {"$set": {"start_at": now - timedelta(minutes=20), "end_at": now + timedelta(hours=3), "status": "open"}},
+    )
 
     # Priya gets offline cached QR v1
     qr_v1 = (await client.get("/api/qr/my-id-token", headers=auth_headers(priya["access_token"]))).json()["token"]
@@ -149,7 +154,7 @@ async def test_event_self_checkin_window_geofence_and_attendance_approval(client
                 "title": "Live Relief Camp",
                 "description": "Active now with strict 200m geofence.",
                 "cause": "Disaster Relief",
-                "start_at": (now - timedelta(minutes=20)).isoformat(),
+                "start_at": (now + timedelta(minutes=1)).isoformat(),
                 "end_at": (now + timedelta(hours=3)).isoformat(),
                 "address": "India Gate",
                 "city": "New Delhi",
@@ -162,6 +167,10 @@ async def test_event_self_checkin_window_geofence_and_attendance_approval(client
             headers=auth_headers(admin["access_token"]),
         )
     ).json()
+    await test_db.events.update_one(
+        {"_id": ObjectId(live_ev["id"])},
+        {"$set": {"start_at": now - timedelta(hours=3), "end_at": now + timedelta(hours=3)}},
+    )
 
     # Approve Priya for both events
     for ev_id in (future_ev["id"], live_ev["id"]):

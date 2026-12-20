@@ -1,16 +1,56 @@
 import React, { useEffect, useRef } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { ReactLenis, useLenis } from "lenis/react";
+import { useLocation } from "react-router-dom";
 import type { LenisRef } from "lenis/react";
+import { gsap, ScrollTrigger } from "../../lib/gsap";
+import { ReactLenis, useLenis, useTempus } from "../../lib/lenis";
 import { useLowPowerDevice, usePrefersReducedMotion } from "./usePrefersReducedMotion";
 
-gsap.registerPlugin(ScrollTrigger);
+// Tempus frame order: Lenis -1 (scroll source of truth), ScrollTrigger sync via useLenis, GSAP 10
+function LenisTempusBridge({ lenisRef }: { lenisRef: React.RefObject<LenisRef | null> }) {
+  const { pathname } = useLocation();
+  const prevPathRef = useRef(pathname);
 
-function LenisScrollTriggerBridge() {
   useLenis(() => {
     ScrollTrigger.update();
   });
+
+  useEffect(() => {
+    gsap.ticker.lagSmoothing(0);
+    gsap.ticker.remove(gsap.updateRoot);
+    return () => {
+      gsap.ticker.add(gsap.updateRoot);
+    };
+  }, []);
+
+  useTempus(
+    ({ time }) => {
+      lenisRef.current?.lenis?.raf(time);
+    },
+    { order: -1, label: "lenis" }
+  );
+
+  useTempus(
+    ({ time }) => {
+      gsap.updateRoot(time / 1000);
+    },
+    { order: 10, label: "gsap" }
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      lenisRef.current?.lenis?.reset();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [lenisRef]);
+
+  useEffect(() => {
+    if (prevPathRef.current !== pathname) {
+      prevPathRef.current = pathname;
+      lenisRef.current?.lenis?.reset();
+    }
+  }, [pathname, lenisRef]);
+
   return null;
 }
 
@@ -20,26 +60,6 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
   const lowPower = useLowPowerDevice();
   const disabled = reducedMotion || lowPower;
 
-  useEffect(() => {
-    if (disabled) return;
-
-    const lenis = lenisRef.current?.lenis;
-    const onScroll = () => ScrollTrigger.update();
-    lenis?.on("scroll", onScroll);
-
-    function update(time: number) {
-      lenisRef.current?.lenis?.raf(time * 1000);
-    }
-
-    gsap.ticker.add(update);
-    gsap.ticker.lagSmoothing(0);
-
-    return () => {
-      lenis?.off("scroll", onScroll);
-      gsap.ticker.remove(update);
-    };
-  }, [disabled]);
-
   if (disabled) {
     return <>{children}</>;
   }
@@ -48,9 +68,18 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
     <ReactLenis
       ref={lenisRef}
       root
-      options={{ autoRaf: false, lerp: 0.09, smoothWheel: true }}
+      options={{
+        autoRaf: false,
+        lerp: 0.085,
+        smoothWheel: true,
+        anchors: { offset: -72 },
+        autoToggle: true,
+        allowNestedScroll: "smooth",
+        stopInertiaOnNavigate: true,
+        respectReducedMotion: true
+      }}
     >
-      <LenisScrollTriggerBridge />
+      <LenisTempusBridge lenisRef={lenisRef} />
       {children}
     </ReactLenis>
   );

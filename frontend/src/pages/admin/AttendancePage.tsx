@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
+  Calendar,
   CheckCircle2,
   Clock,
   Download,
@@ -21,20 +22,66 @@ import { PageHeader } from "../../components/shared/PageHeader";
 import { StatCard } from "../../components/shared/StatCard";
 import { StatusBadge } from "../../components/shared/StatusBadge";
 import { Button } from "../../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
+import { CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
+import { FieldLabelWithCounter } from "../../components/ui/FieldMeta";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Textarea } from "../../components/ui/textarea";
+import { useToast } from "../../components/ui/ToastProvider";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatIndianDateTime, formatIndianTime } from "../../lib/formatters";
-import { VALIDATION_LIMITS, validateManualHoursRequestForm } from "../../lib/validation";
+import {
+  formatIndianDateTime,
+  formatIndianTime,
+  formatIndianTimeRange,
+  formatRelativeIst
+} from "../../lib/formatters";
+import {
+  attendanceManualSchema,
+  sanitizeText,
+  VALIDATION_LIMITS,
+  zodToValidationResult
+} from "../../lib/validation";
 import { ApplicationItem, EventItem, User } from "../../types";
 
 function toLocalDatetimeValue(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getIstDayKey(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(d);
+}
+
+function isEventActiveTodayIst(ev: EventItem): boolean {
+  const todayIst = getIstDayKey(new Date());
+  const startDate = new Date(ev.start_at);
+  const endDate = new Date(ev.end_at);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return false;
+  const startIst = getIstDayKey(startDate);
+  const endIst = getIstDayKey(endDate);
+  return startIst <= todayIst && endIst >= todayIst && ev.status !== "cancelled" && ev.status !== "draft";
+}
+
+function isEventEnded(ev: EventItem | undefined | null): boolean {
+  if (!ev) return false;
+  if (ev.status === "completed" || ev.status === "cancelled") return true;
+  const endMs = new Date(ev.end_at).getTime();
+  return Number.isFinite(endMs) && endMs <= Date.now();
+}
+
+function formatMethodBadgeKey(method: string): string {
+  const norm = (method || "manual").toLowerCase();
+  if (norm.includes("geo")) return "geofence";
+  if (norm.includes("qr")) return "qr";
+  if (norm.includes("auto_checkout")) return "auto_checkout";
+  return "manual";
 }
 
 interface AttendanceItem {
@@ -45,18 +92,11 @@ interface AttendanceItem {
   check_out_at: string | null;
   duration_hours: number;
   method: string;
+  checkout_method?: string | null;
   approval_status: string;
   notes: string;
-  event?: { id: string; title: string; city: string };
+  event?: { id: string; title: string; city: string; end_at?: string; status?: string };
   volunteer?: { id: string; full_name: string; email: string };
-}
-
-interface ManualFormErrors {
-  eventId?: string;
-  volunteerId?: string;
-  checkIn?: string;
-  checkOut?: string;
-  notes?: string;
 }
 
 interface RosterVolunteer {
@@ -72,6 +112,7 @@ const MAX_NOTES_LENGTH = VALIDATION_LIMITS.manualNotesMax;
 const STATUS_FILTER_OPTIONS = [
   { value: "all", label: "All Statuses" },
   { value: "pending", label: "Pending Approval" },
+  { value: "incomplete", label: "Incomplete (Auto-Checkout)" },
   { value: "approved", label: "Approved" },
   { value: "adjusted", label: "Adjusted" },
   { value: "rejected", label: "Rejected" }
@@ -80,14 +121,15 @@ const STATUS_FILTER_OPTIONS = [
 export function AttendancePage() {
   const { user, refreshUser } = useAuth();
   const { t } = useTranslation();
+  const { toast } = useToast();
   const isStaff = user?.role === "admin" || user?.role === "coordinator";
 
   const [items, setItems] = useState<AttendanceItem[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [todayOnly, setTodayOnly] = useState(true);
+  const [loadingEvents, setLoadingEvents] = useState(true);
+  const [loadingRecords, setLoadingRecords] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [msg, setMsg] = useState("");
-  const [err, setErr] = useState("");
 
   // Volunteer & staff manual hours form
   const [evId, setEvId] = useState("");
@@ -100,112 +142,206 @@ export function AttendancePage() {
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [notes, setNotes] = useState("");
-  const [formErrors, setFormErrors] = useState<ManualFormErrors>({});
+  const [manualTouched, setManualTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Staff review & inline adjustment state
+  // Staff review & inline adjustment / incomplete approval state
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  const [adjustTargetStatus, setAdjustTargetStatus] = useState<"adjusted" | "approved">("adjusted");
   const [adjustHoursInput, setAdjustHoursInput] = useState("");
-  const [adjustError, setAdjustError] = useState("");
+  const [adjustNoteInput, setAdjustNoteInput] = useState("");
 
-  const loadStaffRoster = async (eventId: string) => {
-    if (!isStaff || !eventId) {
+  const eventScopeSeqRef = useRef(0);
+  const eventAbortRef = useRef<AbortController | null>(null);
+
+  const loadEventsList = useCallback(async () => {
+    setLoadingEvents(true);
+    try {
+      const params = new URLSearchParams();
+      if (isStaff && user?.role !== "admin") {
+        params.set("assigned_only", "true");
+      }
+      if (isStaff && todayOnly) {
+        params.set("today_only", "true");
+      }
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const evRes = await apiFetch<{ items: EventItem[] }>(`/events${qs}`);
+      let nextEvents = evRes.items;
+      if (isStaff && todayOnly) {
+        // Fallback IST day filter in case backend returns broader window
+        const filtered = nextEvents.filter(isEventActiveTodayIst);
+        if (filtered.length > 0 || nextEvents.every((e) => !isEventActiveTodayIst(e))) {
+          nextEvents = filtered;
+        }
+      }
+      setEvents(nextEvents);
+      if (isStaff) {
+        setStaffEventId((prev) =>
+          prev && nextEvents.some((e) => e.id === prev) ? prev : nextEvents[0]?.id || ""
+        );
+      } else {
+        setEvId((prev) =>
+          prev && nextEvents.some((e) => e.id === prev) ? prev : nextEvents[0]?.id || ""
+        );
+      }
+    } catch (error) {
+      toast({
+        message: error instanceof ApiError ? error.message : "Unable to load events.",
+        tone: "error"
+      });
+    } finally {
+      setLoadingEvents(false);
+    }
+  }, [isStaff, todayOnly, toast, user?.role]);
+
+  const loadScopedAttendanceAndRoster = useCallback(
+    async (targetEventId: string) => {
+      if (eventAbortRef.current) {
+        eventAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      eventAbortRef.current = controller;
+      const seq = ++eventScopeSeqRef.current;
+
+      if (!isStaff) {
+        setLoadingRecords(true);
+        try {
+          const attRes = await apiFetch<{ items: AttendanceItem[] }>("/attendance/me", {
+            signal: controller.signal
+          });
+          if (seq !== eventScopeSeqRef.current) return;
+          setItems(attRes.items);
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+          if (seq !== eventScopeSeqRef.current) return;
+          toast({
+            message: error instanceof ApiError ? error.message : "Unable to load attendance.",
+            tone: "error"
+          });
+        } finally {
+          if (seq === eventScopeSeqRef.current) {
+            setLoadingRecords(false);
+          }
+        }
+        return;
+      }
+
+      if (!targetEventId) {
+        setItems([]);
+        setStaffRoster([]);
+        setStaffVolId("");
+        setLoadingRecords(false);
+        setLoadingRoster(false);
+        return;
+      }
+
+      // Immediately clear previous event data so stale records never leak across event switches
+      setItems([]);
       setStaffRoster([]);
       setStaffVolId("");
-      return;
-    }
-    setLoadingRoster(true);
-    try {
-      const appPromise = apiFetch<{ items: ApplicationItem[] }>(`/events/${eventId}/applications`);
-      const volPromise =
-        user?.role === "admin"
-          ? apiFetch<{ items: User[] }>("/volunteers?role=volunteer&status=approved")
-          : Promise.resolve<{ items: User[] }>({ items: [] });
-      const [appRes, volRes] = await Promise.all([appPromise, volPromise]);
+      setAdjustingId(null);
+      setLoadingRecords(true);
+      setLoadingRoster(true);
 
-      const merged = new Map<string, RosterVolunteer>();
-      for (const app of appRes.items) {
-        if (app.status !== "approved") continue;
-        merged.set(app.volunteer_id, {
-          id: app.volunteer_id,
-          full_name: app.volunteer?.full_name || app.volunteer?.email || app.volunteer_id,
-          email: app.volunteer?.email || "",
-          enrolled: true
+      try {
+        const params = new URLSearchParams();
+        params.set("event_id", targetEventId);
+        if (statusFilter !== "all") {
+          params.set("approval_status", statusFilter);
+        }
+
+        const attPromise = apiFetch<{ items: AttendanceItem[] }>(`/attendance?${params.toString()}`, {
+          signal: controller.signal
         });
-      }
-      for (const vol of volRes.items) {
-        if (!merged.has(vol.id)) {
-          merged.set(vol.id, {
-            id: vol.id,
-            full_name: vol.full_name || vol.email,
-            email: vol.email,
-            enrolled: false
+        const appPromise = apiFetch<{ items: ApplicationItem[] }>(
+          `/events/${targetEventId}/applications`,
+          { signal: controller.signal }
+        );
+        const volPromise =
+          user?.role === "admin"
+            ? apiFetch<{ items: User[] }>("/volunteers?role=volunteer&status=approved", {
+                signal: controller.signal
+              })
+            : Promise.resolve<{ items: User[] }>({ items: [] });
+
+        const [attRes, appRes, volRes] = await Promise.all([attPromise, appPromise, volPromise]);
+        if (seq !== eventScopeSeqRef.current) return;
+
+        // Strictly scope attendance items by selected event_id
+        setItems(attRes.items.filter((a) => a.event_id === targetEventId));
+
+        const merged = new Map<string, RosterVolunteer>();
+        for (const app of appRes.items) {
+          if (app.status !== "approved") continue;
+          merged.set(app.volunteer_id, {
+            id: app.volunteer_id,
+            full_name: app.volunteer?.full_name || app.volunteer?.email || app.volunteer_id,
+            email: app.volunteer?.email || "",
+            enrolled: true
           });
         }
-      }
-      const nextList = Array.from(merged.values());
-      setStaffRoster(nextList);
-      setStaffVolId((prev) => (prev && nextList.some((v) => v.id === prev) ? prev : nextList[0]?.id || ""));
-    } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Unable to load event volunteer roster.");
-    } finally {
-      setLoadingRoster(false);
-    }
-  };
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      if (isStaff) {
-        const queryStatus = statusFilter === "all" ? "" : statusFilter;
-        const params = queryStatus ? `?approval_status=${encodeURIComponent(queryStatus)}` : "";
-        const evQuery = user?.role === "admin" ? "/events" : "/events?assigned_only=true";
-        const [res, evRes] = await Promise.all([
-          apiFetch<{ items: AttendanceItem[] }>(`/attendance${params}`),
-          apiFetch<{ items: EventItem[] }>(evQuery)
-        ]);
-        setItems(res.items);
-        setEvents(evRes.items);
-        const chosenEv =
-          staffEventId && evRes.items.some((e) => e.id === staffEventId)
-            ? staffEventId
-            : evRes.items[0]?.id || "";
-        setStaffEventId(chosenEv);
-        if (chosenEv) {
-          await loadStaffRoster(chosenEv);
-        } else {
-          setStaffRoster([]);
-          setStaffVolId("");
+        for (const vol of volRes.items) {
+          if (!merged.has(vol.id)) {
+            merged.set(vol.id, {
+              id: vol.id,
+              full_name: vol.full_name || vol.email,
+              email: vol.email,
+              enrolled: false
+            });
+          }
         }
-      } else {
-        const [attRes, evRes] = await Promise.all([
-          apiFetch<{ items: AttendanceItem[] }>("/attendance/me"),
-          apiFetch<{ items: EventItem[] }>("/events")
-        ]);
-        setItems(attRes.items);
-        setEvents(evRes.items);
-        setEvId((prev) => prev || evRes.items[0]?.id || "");
+        const nextList = Array.from(merged.values());
+        setStaffRoster(nextList);
+        setStaffVolId(nextList[0]?.id || "");
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (seq !== eventScopeSeqRef.current) return;
+        toast({
+          message: error instanceof ApiError ? error.message : "Unable to load event attendance.",
+          tone: "error"
+        });
+      } finally {
+        if (seq === eventScopeSeqRef.current) {
+          setLoadingRecords(false);
+          setLoadingRoster(false);
+        }
       }
-    } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Unable to load attendance.");
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [isStaff, statusFilter, toast, user?.role]
+  );
 
   useEffect(() => {
-    load();
-  }, [statusFilter, user?.role]);
+    loadEventsList();
+  }, [loadEventsList]);
 
   useEffect(() => {
-    if (isStaff && staffEventId) {
-      loadStaffRoster(staffEventId);
+    loadScopedAttendanceAndRoster(staffEventId);
+    return () => {
+      eventAbortRef.current?.abort();
+    };
+  }, [staffEventId, statusFilter, loadScopedAttendanceAndRoster]);
+
+  const selectedStaffEvent = useMemo(
+    () => events.find((e) => e.id === staffEventId) || null,
+    [events, staffEventId]
+  );
+  const selectedStaffEventEnded = isEventEnded(selectedStaffEvent);
+
+  const eventById = useMemo(() => {
+    const map = new Map<string, EventItem>();
+    for (const ev of events) {
+      map.set(ev.id, ev);
     }
-  }, [staffEventId]);
+    return map;
+  }, [events]);
 
   const eventOptions = useMemo(
-    () => events.map((ev) => ({ value: ev.id, label: `${ev.title} (${ev.city})` })),
+    () =>
+      events.map((ev) => ({
+        value: ev.id,
+        label: ev.city ? `${ev.title} (${ev.city})` : ev.title
+      })),
     [events]
   );
 
@@ -228,13 +364,45 @@ export function AttendancePage() {
     return map;
   }, [items]);
 
+  const activeManualEventId = isStaff ? staffEventId : evId;
+  const manualValidation = useMemo(
+    () =>
+      zodToValidationResult(attendanceManualSchema, {
+        eventId: activeManualEventId,
+        volunteerId: staffVolId,
+        isStaff,
+        checkIn,
+        checkOut,
+        notes
+      }),
+    [activeManualEventId, staffVolId, isStaff, checkIn, checkOut, notes]
+  );
+
+  const adjustValidationError = useMemo(() => {
+    const parsed = Number(adjustHoursInput);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_MANUAL_DURATION_HOURS) {
+      return `Enter verified hours between 0.1 and ${MAX_MANUAL_DURATION_HOURS}.`;
+    }
+    const cleanNote = sanitizeText(adjustNoteInput);
+    if (cleanNote.length < 3) {
+      return "Audit note must be at least 3 characters.";
+    }
+    if (cleanNote.length > MAX_NOTES_LENGTH) {
+      return `Audit note cannot exceed ${MAX_NOTES_LENGTH} characters.`;
+    }
+    return "";
+  }, [adjustHoursInput, adjustNoteInput]);
+
   const handleStaffMark = async (
     eventId: string,
     volunteerId: string,
     action: "checkin" | "checkout" | "present"
   ) => {
-    setErr("");
-    setMsg("");
+    const targetEv = eventById.get(eventId);
+    if (isEventEnded(targetEv)) {
+      toast({ message: "Event Ended: live roll-call actions are closed.", tone: "warning" });
+      return;
+    }
     setMarkingVolId(volunteerId);
     try {
       const res = await apiFetch<{ message: string }>("/attendance/staff-mark", {
@@ -246,10 +414,13 @@ export function AttendancePage() {
           auto_approve: action !== "checkin"
         })
       });
-      setMsg(res.message);
-      await load();
+      toast({ message: res.message, tone: "success" });
+      await loadScopedAttendanceAndRoster(staffEventId);
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Failed to update attendance.");
+      toast({
+        message: error instanceof ApiError ? error.message : "Failed to update attendance.",
+        tone: "error"
+      });
     } finally {
       setMarkingVolId(null);
     }
@@ -257,20 +428,20 @@ export function AttendancePage() {
 
   const summaryStats = useMemo(() => {
     let approvedCount = 0;
-    let pendingCount = 0;
+    let pendingOrIncompleteCount = 0;
     let totalHours = 0;
     for (const item of items) {
       if (item.approval_status === "approved" || item.approval_status === "adjusted") {
         approvedCount += 1;
       }
-      if (item.approval_status === "pending") {
-        pendingCount += 1;
+      if (item.approval_status === "pending" || item.approval_status === "incomplete") {
+        pendingOrIncompleteCount += 1;
       }
       totalHours += Number(item.duration_hours || 0);
     }
     return {
       approvedCount,
-      pendingCount,
+      pendingCount: pendingOrIncompleteCount,
       totalHours: Number(totalHours.toFixed(1))
     };
   }, [items]);
@@ -286,112 +457,130 @@ export function AttendancePage() {
   const submitReview = async (
     attId: string,
     approval_status: "approved" | "adjusted" | "rejected",
-    adjusted_hours?: number
+    adjusted_hours?: number,
+    auditNotes?: string
   ) => {
-    setErr("");
-    setMsg("");
     setReviewingId(attId);
     try {
       await apiFetch(`/attendance/${attId}/approve`, {
         method: "PATCH",
-        body: JSON.stringify({ approval_status, adjusted_hours })
+        body: JSON.stringify({
+          approval_status,
+          adjusted_hours,
+          ...(auditNotes ? { notes: sanitizeText(auditNotes) } : {})
+        })
       });
-      setMsg(`Attendance marked as ${approval_status}.`);
+      toast({ message: `Attendance marked as ${approval_status}.`, tone: "success" });
       setAdjustingId(null);
       setAdjustHoursInput("");
-      setAdjustError("");
-      await load();
+      setAdjustNoteInput("");
+      await loadScopedAttendanceAndRoster(staffEventId);
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Failed to update attendance.");
+      toast({
+        message: error instanceof ApiError ? error.message : "Failed to update attendance.",
+        tone: "error"
+      });
     } finally {
       setReviewingId(null);
     }
   };
 
-  const openAdjustEditor = (att: AttendanceItem) => {
+  const openAdjustEditor = (att: AttendanceItem, targetStatus: "adjusted" | "approved" = "adjusted") => {
     setAdjustingId(att.id);
-    setAdjustHoursInput(String(att.duration_hours));
-    setAdjustError("");
+    setAdjustTargetStatus(targetStatus);
+    setAdjustHoursInput(String(att.duration_hours || 1));
+    setAdjustNoteInput("");
+  };
+
+  const handleApproveClick = (att: AttendanceItem) => {
+    if (att.approval_status === "incomplete") {
+      // Incomplete auto-checkout records require an audit note before approving
+      openAdjustEditor(att, "approved");
+      return;
+    }
+    submitReview(att.id, "approved");
   };
 
   const handleSaveAdjustedHours = async (attId: string) => {
-    const parsed = Number(adjustHoursInput);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_MANUAL_DURATION_HOURS) {
-      setAdjustError(`Enter verified hours between 0.1 and ${MAX_MANUAL_DURATION_HOURS}.`);
+    if (adjustValidationError) {
+      toast({ message: adjustValidationError, tone: "error" });
       return;
     }
-    setAdjustError("");
-    await submitReview(attId, "adjusted", Number(parsed.toFixed(2)));
-  };
-
-  const validateManualForm = (targetEventId: string, requireVolunteer = false): ManualFormErrors => {
-    const check = validateManualHoursRequestForm({
-      eventId: targetEventId,
-      volunteerId: staffVolId,
-      isStaff: requireVolunteer,
-      checkIn,
-      checkOut,
-      notes
-    });
-    return check.errors as ManualFormErrors;
-  };
-
-  const validateSingleManualField = (field: keyof ManualFormErrors, targetEventId: string, requireVolunteer: boolean) => {
-    const all = validateManualForm(targetEventId, requireVolunteer);
-    setFormErrors((prev) => ({ ...prev, [field]: all[field] }));
+    const parsed = Number(adjustHoursInput);
+    await submitReview(
+      attId,
+      adjustTargetStatus,
+      Number(parsed.toFixed(2)),
+      sanitizeText(adjustNoteInput)
+    );
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErr("");
-    setMsg("");
-    const activeEventId = isStaff ? staffEventId : evId;
-    const errors = validateManualForm(activeEventId, isStaff);
-    setFormErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    setManualTouched(true);
+    if (!manualValidation.valid) {
+      toast({ message: manualValidation.firstError || "Fix validation errors.", tone: "error" });
+      return;
+    }
 
     setSubmitting(true);
     try {
       await apiFetch("/attendance/manual", {
         method: "POST",
         body: JSON.stringify({
-          event_id: activeEventId,
+          event_id: activeManualEventId,
           volunteer_id: isStaff ? staffVolId : undefined,
           check_in_at: new Date(checkIn).toISOString(),
           check_out_at: new Date(checkOut).toISOString(),
-          notes: notes.trim(),
+          notes: sanitizeText(notes),
           auto_approve: isStaff
         })
       });
-      setMsg(
-        isStaff
+      toast({
+        message: isStaff
           ? "Attendance logged and approved for volunteer."
-          : "Manual attendance request submitted for approval."
-      );
+          : "Manual attendance request submitted for approval.",
+        tone: "success"
+      });
       setCheckIn("");
       setCheckOut("");
       setNotes("");
-      setFormErrors({});
+      setManualTouched(false);
       if (!isStaff) {
         await refreshUser();
       }
-      await load();
+      await loadScopedAttendanceAndRoster(staffEventId);
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Submission failed.");
+      toast({
+        message: error instanceof ApiError ? error.message : "Submission failed.",
+        tone: "error"
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleDownloadPdf = async (path: string, filename: string) => {
+    try {
+      await downloadAuthenticatedFile(path, filename);
+      toast({ message: `Downloaded ${filename}`, tone: "success" });
+    } catch (error) {
+      toast({
+        message: error instanceof ApiError ? error.message : "Failed to download PDF.",
+        tone: "error"
+      });
+    }
+  };
+
   return (
     <PageTransition>
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         <PageHeader
           eyebrow={isStaff ? "Attendance Operations" : "Service Ledger"}
           title={isStaff ? t("pages.attendanceStaffTitle") : t("pages.attendanceVolunteerTitle")}
           subtitle={
             isStaff
-              ? "Review QR check-ins and manual hour submissions. Approved hours count toward volunteer records."
+              ? "Scoped strictly to the selected event in IST. Review QR, Geofence, and auto-checkout records."
               : "Track verified field hours, log coordinator-confirmed manual sessions, and download service certificates."
           }
           actions={
@@ -399,7 +588,7 @@ export function AttendancePage() {
               {isStaff && (
                 <Link
                   to="/scanner"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-card px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-card px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <QrCode className="h-4 w-4 text-teal-600 dark:text-teal-400" />
                   QR Scanner
@@ -409,7 +598,7 @@ export function AttendancePage() {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => downloadAuthenticatedFile("/reports/volunteers/me/hours.pdf", "my-service-hours.pdf")}
+                  onClick={() => handleDownloadPdf("/reports/volunteers/me/hours.pdf", "my-service-hours.pdf")}
                 >
                   <Download className="h-4 w-4" />
                   Hours Record PDF
@@ -430,33 +619,36 @@ export function AttendancePage() {
         />
 
         {/* KPI Summary Strip */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-3">
           {isStaff ? (
             <>
               <StatCard
                 label="Loaded Records"
                 value={items.length}
-                hint="Matching current status filter"
+                hint="Strictly scoped to selected event"
                 icon={<Clock className="h-4 w-4 text-slate-600 dark:text-slate-300" />}
                 tone="slate"
+                className="glass-card h-full"
               />
               <StatCard
-                label="Pending Approvals"
+                label="Pending / Incomplete"
                 value={summaryStats.pendingCount}
                 hint="Awaiting coordinator review"
                 icon={<Hourglass className="h-4 w-4 text-ember-600 dark:text-ember-400" />}
                 tone="ember"
                 delay={0.05}
+                className="glass-card h-full"
               />
               <StatCard
-                label="Submitted Hours"
+                label="Logged Hours"
                 value={summaryStats.totalHours}
                 decimals={1}
                 suffix=" hrs"
-                hint="Total duration across records"
+                hint="Capped to event window"
                 icon={<CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
                 tone="teal"
                 delay={0.1}
+                className="glass-card h-full"
               />
             </>
           ) : (
@@ -469,6 +661,7 @@ export function AttendancePage() {
                 hint="Officially approved hours"
                 icon={<Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
                 tone="teal"
+                className="glass-card h-full"
               />
               <StatCard
                 label="Approved Sessions"
@@ -477,6 +670,7 @@ export function AttendancePage() {
                 icon={<CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
                 tone="emerald"
                 delay={0.05}
+                className="glass-card h-full"
               />
               <StatCard
                 label="Pending Review"
@@ -485,87 +679,139 @@ export function AttendancePage() {
                 icon={<Hourglass className="h-4 w-4 text-ember-600 dark:text-ember-400" />}
                 tone="ember"
                 delay={0.1}
+                className="glass-card h-full"
               />
             </>
           )}
         </div>
 
-        {msg && (
-          <div
-            role="status"
-            className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
-          >
-            {msg}
-          </div>
-        )}
-        {err && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
-          >
-            {err}
-          </div>
-        )}
-
         {/* Staff Roll-Call & Take Attendance Workspace */}
         {isStaff && (
-          <Card className="no-print">
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-              <div>
+          <section className="glass-card no-print min-w-0">
+            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 p-6 pb-4">
+              <div className="min-w-0 flex-1">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <UserCheck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                  Take Attendance (Roll Call &amp; Manual Entry)
+                  Take Attendance (IST Active Events &amp; Roll Call)
                 </CardTitle>
                 <CardDescription>
-                  Select an event to check enrolled volunteers in/out live, mark attendance present, or enter custom check-in and check-out times.
+                  Defaults to today&apos;s active events in IST. All check-in/out actions and roster are strictly scoped to the selected event.
                 </CardDescription>
               </div>
-              {staffRoster.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShowStaffManualForm((v) => !v)}
-                >
-                  {showStaffManualForm ? "Hide Custom Time Form" : "Custom Time Entry"}
-                </Button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border border-slate-200 bg-white/70 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900/70">
+                  <button
+                    type="button"
+                    onClick={() => setTodayOnly(true)}
+                    className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                      todayOnly
+                        ? "bg-teal-700 text-white"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    Today (IST)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTodayOnly(false)}
+                    className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                      !todayOnly
+                        ? "bg-teal-700 text-white"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    All Events
+                  </button>
+                </div>
+                {staffRoster.length > 0 && !selectedStaffEventEnded && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowStaffManualForm((v) => !v)}
+                  >
+                    {showStaffManualForm ? "Hide Custom Time Form" : "Custom Time Entry"}
+                  </Button>
+                )}
+              </div>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {events.length === 0 ? (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                  {user?.role === "coordinator"
-                    ? "No events are assigned to your Coordinator account yet. Ask an Admin to assign you under Admin -> Manage Events -> Assigned Coordinators."
-                    : "No events found yet. Create an event under Manage Events first."}
+
+            <CardContent className="space-y-4 p-6 pt-0">
+              {loadingEvents ? (
+                <Skeleton className="h-20 w-full rounded-xl" />
+              ) : events.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                  <span>
+                    {todayOnly
+                      ? "No active events scheduled for today in IST."
+                      : user?.role === "coordinator"
+                        ? "No events are assigned to your Coordinator account yet."
+                        : "No events found yet. Create an event under Manage Events first."}
+                  </span>
+                  {todayOnly && (
+                    <Button type="button" size="sm" variant="outline" onClick={() => setTodayOnly(false)}>
+                      <Calendar className="h-3.5 w-3.5" /> Show All Events
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <>
-                  <div className="max-w-md space-y-1.5">
-                    <Label htmlFor="staff-attendance-event">Select Event</Label>
-                    <Select
-                      value={staffEventId}
-                      items={eventOptions}
-                      onValueChange={(value) => {
-                        if (value !== null) setStaffEventId(value);
-                      }}
-                    >
-                      <SelectTrigger id="staff-attendance-event" aria-label="Select event to take attendance">
-                        <SelectValue placeholder="Choose event" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {events.map((ev) => (
-                          <SelectItem key={ev.id} value={ev.id}>
-                            {ev.title} ({ev.city})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="grid gap-4 md:grid-cols-2 md:items-end">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="staff-attendance-event">Select Event</Label>
+                      <Select
+                        value={staffEventId}
+                        items={eventOptions}
+                        onValueChange={(value) => {
+                          if (value !== null) setStaffEventId(value);
+                        }}
+                      >
+                        <SelectTrigger id="staff-attendance-event" aria-label="Select event to take attendance">
+                          <SelectValue placeholder="Choose event" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {events.map((ev) => (
+                            <SelectItem key={ev.id} value={ev.id}>
+                              {ev.city ? `${ev.title} (${ev.city})` : ev.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {selectedStaffEvent && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/60 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/40">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                            {formatIndianTimeRange(selectedStaffEvent.start_at, selectedStaffEvent.end_at)} IST
+                          </div>
+                          <div className="truncate text-[11px] text-teal-700 dark:text-teal-400">
+                            {formatRelativeIst(selectedStaffEvent.start_at)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <StatusBadge value={selectedStaffEvent.status} />
+                          {selectedStaffEventEnded && <StatusBadge value="ended" label="Event Ended" />}
+                        </div>
+                      </div>
+                    )}
                   </div>
+
+                  {selectedStaffEventEnded && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                    >
+                      <span>
+                        <strong>Event Ended:</strong> Live Check In, Check Out, and Mark Present actions are closed. You can still review or adjust existing attendance records below with an audit note.
+                      </span>
+                      <StatusBadge value="ended" label="Event Ended" />
+                    </div>
+                  )}
 
                   {loadingRoster ? (
                     <Skeleton className="h-20 w-full rounded-xl" />
                   ) : staffRoster.length === 0 ? (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
                       No approved volunteers enrolled for this event yet. Approve volunteer applications under{" "}
                       <Link
                         to={user?.role === "admin" ? "/admin/events" : "/coordinator/events"}
@@ -587,27 +833,34 @@ export function AttendancePage() {
                         return (
                           <div
                             key={vol.id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white/60 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/40"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                <span
+                                  title={vol.full_name}
+                                  className="truncate font-semibold text-slate-900 dark:text-slate-100"
+                                >
                                   {vol.full_name}
                                 </span>
-                                {vol.enrolled && <StatusBadge value="approved" />}
+                                {vol.enrolled && <StatusBadge value="approved" label="Enrolled" />}
                                 {openAtt && (
                                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
-                                    Checked in {formatIndianTime(openAtt.check_in_at)}
+                                    Checked in {formatIndianTime(openAtt.check_in_at)} IST
                                   </span>
                                 )}
                               </div>
                               {vol.email && (
-                                <p className="truncate text-slate-500 dark:text-slate-400">{vol.email}</p>
+                                <p title={vol.email} className="truncate text-slate-500 dark:text-slate-400">
+                                  {vol.email}
+                                </p>
                               )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {openAtt ? (
+                              {selectedStaffEventEnded ? (
+                                <StatusBadge value="ended" label="Event Ended" />
+                              ) : openAtt ? (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -649,8 +902,12 @@ export function AttendancePage() {
                     </div>
                   )}
 
-                  {showStaffManualForm && staffRoster.length > 0 && (
-                    <form onSubmit={handleManualSubmit} noValidate className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                  {showStaffManualForm && !selectedStaffEventEnded && staffRoster.length > 0 && (
+                    <form
+                      onSubmit={handleManualSubmit}
+                      noValidate
+                      className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+                    >
                       <div className="grid gap-4 md:grid-cols-3">
                         <div className="space-y-1.5">
                           <Label htmlFor="staff-manual-volunteer" requiredMark>
@@ -660,10 +917,7 @@ export function AttendancePage() {
                             value={staffVolId}
                             items={staffVolunteerOptions}
                             onValueChange={(value) => {
-                              if (value !== null) {
-                                setStaffVolId(value);
-                                setFormErrors((prev) => ({ ...prev, volunteerId: undefined }));
-                              }
+                              if (value !== null) setStaffVolId(value);
                             }}
                           >
                             <SelectTrigger id="staff-manual-volunteer" aria-label="Select volunteer">
@@ -677,84 +931,87 @@ export function AttendancePage() {
                               ))}
                             </SelectContent>
                           </Select>
-                          {formErrors.volunteerId && (
-                            <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.volunteerId}</p>
+                          {manualTouched && manualValidation.errors.volunteerId && (
+                            <p className="text-xs font-medium text-destructive">
+                              {manualValidation.errors.volunteerId}
+                            </p>
                           )}
                         </div>
                         <div className="space-y-1.5">
                           <Label htmlFor="staff-check-in" requiredMark>
-                            Check-in Date &amp; Time
+                            Check-in Date &amp; Time (IST)
                           </Label>
                           <Input
                             id="staff-check-in"
                             type="datetime-local"
                             max={toLocalDatetimeValue(new Date())}
                             value={checkIn}
-                            error={Boolean(formErrors.checkIn)}
+                            error={Boolean(manualTouched && manualValidation.errors.checkIn)}
                             className="font-mono text-xs"
-                            onChange={(e) => {
-                              setCheckIn(e.target.value);
-                              setFormErrors((prev) => ({ ...prev, checkIn: undefined, checkOut: undefined }));
-                            }}
-                            onBlur={() => validateSingleManualField("checkIn", staffEventId, true)}
+                            onChange={(e) => setCheckIn(e.target.value)}
+                            onBlur={() => setManualTouched(true)}
                           />
-                          {formErrors.checkIn && (
-                            <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkIn}</p>
+                          {manualTouched && manualValidation.errors.checkIn && (
+                            <p className="text-xs font-medium text-destructive">
+                              {manualValidation.errors.checkIn}
+                            </p>
                           )}
                         </div>
                         <div className="space-y-1.5">
                           <Label htmlFor="staff-check-out" requiredMark>
-                            Check-out Date &amp; Time
+                            Check-out Date &amp; Time (IST)
                           </Label>
                           <Input
                             id="staff-check-out"
                             type="datetime-local"
                             max={toLocalDatetimeValue(new Date())}
                             value={checkOut}
-                            error={Boolean(formErrors.checkOut)}
+                            error={Boolean(manualTouched && manualValidation.errors.checkOut)}
                             className="font-mono text-xs"
-                            onChange={(e) => {
-                              setCheckOut(e.target.value);
-                              setFormErrors((prev) => ({ ...prev, checkOut: undefined }));
-                            }}
-                            onBlur={() => validateSingleManualField("checkOut", staffEventId, true)}
+                            onChange={(e) => setCheckOut(e.target.value)}
+                            onBlur={() => setManualTouched(true)}
                           />
-                          {formErrors.checkOut && (
-                            <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkOut}</p>
+                          {manualTouched && manualValidation.errors.checkOut && (
+                            <p className="text-xs font-medium text-destructive">
+                              {manualValidation.errors.checkOut}
+                            </p>
                           )}
                         </div>
                       </div>
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <Label htmlFor="staff-notes">Field Notes (optional)</Label>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {notes.length}/{MAX_NOTES_LENGTH}
-                          </span>
-                        </div>
+                        <FieldLabelWithCounter
+                          htmlFor="staff-notes"
+                          label="Field Notes (optional)"
+                          current={sanitizeText(notes).length}
+                          max={MAX_NOTES_LENGTH}
+                        />
                         <Textarea
                           id="staff-notes"
                           rows={2}
                           maxLength={MAX_NOTES_LENGTH}
                           value={notes}
-                          error={Boolean(formErrors.notes)}
-                          onChange={(e) => {
-                            setNotes(e.target.value);
-                            setFormErrors((prev) => ({ ...prev, notes: undefined }));
-                          }}
-                          onBlur={() => validateSingleManualField("notes", staffEventId, true)}
+                          error={Boolean(manualTouched && manualValidation.errors.notes)}
+                          onChange={(e) => setNotes(e.target.value)}
+                          onBlur={() => setManualTouched(true)}
                           placeholder="Verified attendance note..."
                         />
-                        {formErrors.notes && (
-                          <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.notes}</p>
+                        {manualTouched && manualValidation.errors.notes && (
+                          <p className="text-xs font-medium text-destructive">
+                            {manualValidation.errors.notes}
+                          </p>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
                           {estimatedDuration !== null
-                            ? `Estimated duration: ${estimatedDuration} hrs (logged as Approved)`
+                            ? `Estimated duration: ${estimatedDuration} hrs (capped to event window)`
                             : "Staff manual entries are marked Approved immediately."}
                         </span>
-                        <Button type="submit" loading={submitting}>
+                        <Button
+                          type="submit"
+                          loading={submitting}
+                          disabled={!manualValidation.valid || submitting}
+                        >
                           Log &amp; Approve Hours
                         </Button>
                       </div>
@@ -763,13 +1020,13 @@ export function AttendancePage() {
                 </>
               )}
             </CardContent>
-          </Card>
+          </section>
         )}
 
         {/* Volunteer Manual Hours Form */}
         {!isStaff && (
-          <Card className="no-print">
-            <CardHeader>
+          <section className="glass-card no-print">
+            <CardHeader className="p-6 pb-4">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />
                 Submit Manual Hours Request
@@ -778,7 +1035,7 @@ export function AttendancePage() {
                 Missed a QR scan? Submit your check-in and check-out times for coordinator verification (up to 48 hours per log).
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-6 pt-0">
               <form onSubmit={handleManualSubmit} noValidate className="space-y-4">
                 <div className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-1.5">
@@ -789,10 +1046,7 @@ export function AttendancePage() {
                       value={evId}
                       items={eventOptions}
                       onValueChange={(value) => {
-                        if (value !== null) {
-                          setEvId(value);
-                          setFormErrors((prev) => ({ ...prev, eventId: undefined }));
-                        }
+                        if (value !== null) setEvId(value);
                       }}
                     >
                       <SelectTrigger id="attendance-event" aria-label="Event" disabled={events.length === 0}>
@@ -806,71 +1060,78 @@ export function AttendancePage() {
                         ))}
                       </SelectContent>
                     </Select>
-                    {formErrors.eventId && <p className="text-xs text-rose-600 dark:text-rose-400">{formErrors.eventId}</p>}
+                    {manualTouched && manualValidation.errors.eventId && (
+                      <p className="text-xs font-medium text-destructive">
+                        {manualValidation.errors.eventId}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
                     <Label htmlFor="attendance-check-in" requiredMark>
-                      Check-in Date &amp; Time
+                      Check-in Date &amp; Time (IST)
                     </Label>
                     <Input
                       id="attendance-check-in"
                       type="datetime-local"
                       max={toLocalDatetimeValue(new Date())}
                       value={checkIn}
-                      error={Boolean(formErrors.checkIn)}
+                      error={Boolean(manualTouched && manualValidation.errors.checkIn)}
                       className="font-mono text-xs"
-                      onChange={(e) => {
-                        setCheckIn(e.target.value);
-                        setFormErrors((prev) => ({ ...prev, checkIn: undefined, checkOut: undefined }));
-                      }}
-                      onBlur={() => validateSingleManualField("checkIn", evId, false)}
+                      onChange={(e) => setCheckIn(e.target.value)}
+                      onBlur={() => setManualTouched(true)}
                     />
-                    {formErrors.checkIn && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkIn}</p>}
+                    {manualTouched && manualValidation.errors.checkIn && (
+                      <p className="text-xs font-medium text-destructive">
+                        {manualValidation.errors.checkIn}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
                     <Label htmlFor="attendance-check-out" requiredMark>
-                      Check-out Date &amp; Time
+                      Check-out Date &amp; Time (IST)
                     </Label>
                     <Input
                       id="attendance-check-out"
                       type="datetime-local"
                       max={toLocalDatetimeValue(new Date())}
                       value={checkOut}
-                      error={Boolean(formErrors.checkOut)}
+                      error={Boolean(manualTouched && manualValidation.errors.checkOut)}
                       className="font-mono text-xs"
-                      onChange={(e) => {
-                        setCheckOut(e.target.value);
-                        setFormErrors((prev) => ({ ...prev, checkOut: undefined }));
-                      }}
-                      onBlur={() => validateSingleManualField("checkOut", evId, false)}
+                      onChange={(e) => setCheckOut(e.target.value)}
+                      onBlur={() => setManualTouched(true)}
                     />
-                    {formErrors.checkOut && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.checkOut}</p>}
+                    {manualTouched && manualValidation.errors.checkOut && (
+                      <p className="text-xs font-medium text-destructive">
+                        {manualValidation.errors.checkOut}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="attendance-notes">Field Notes (optional)</Label>
-                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                      {notes.length}/{MAX_NOTES_LENGTH}
-                    </span>
-                  </div>
+                  <FieldLabelWithCounter
+                    htmlFor="attendance-notes"
+                    label="Field Notes (optional)"
+                    current={sanitizeText(notes).length}
+                    max={MAX_NOTES_LENGTH}
+                  />
                   <Textarea
                     id="attendance-notes"
                     rows={2}
                     maxLength={MAX_NOTES_LENGTH}
                     value={notes}
-                    error={Boolean(formErrors.notes)}
-                    onChange={(e) => {
-                      setNotes(e.target.value);
-                      setFormErrors((prev) => ({ ...prev, notes: undefined }));
-                    }}
-                    onBlur={() => validateSingleManualField("notes", evId, false)}
+                    error={Boolean(manualTouched && manualValidation.errors.notes)}
+                    onChange={(e) => setNotes(e.target.value)}
+                    onBlur={() => setManualTouched(true)}
                     placeholder="Notes (e.g. Coordinator confirmed registration desk duty)"
                   />
-                  {formErrors.notes && <p className="text-xs font-medium text-rose-700 dark:text-rose-400">{formErrors.notes}</p>}
+                  {manualTouched && manualValidation.errors.notes && (
+                    <p className="text-xs font-medium text-destructive">
+                      {manualValidation.errors.notes}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -884,24 +1145,32 @@ export function AttendancePage() {
                       "Check-out must be after check-in (max 48 hours, past/current dates only)."
                     )}
                   </div>
-                  <Button type="submit" loading={submitting} disabled={events.length === 0}>
+                  <Button
+                    type="submit"
+                    loading={submitting}
+                    disabled={events.length === 0 || !manualValidation.valid || submitting}
+                  >
                     Submit Hours Request
                   </Button>
                 </div>
               </form>
             </CardContent>
-          </Card>
+          </section>
         )}
 
         {/* Filter bar for staff */}
         {isStaff && (
-          <Card className="no-print">
-            <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+          <section className="glass-card no-print">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
                 <Filter className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                Filter submissions by review status
+                <span>
+                  {selectedStaffEvent
+                    ? `Submissions for ${selectedStaffEvent.title}`
+                    : "Filter submissions by review status"}
+                </span>
               </div>
-              <div className="w-full sm:w-56">
+              <div className="w-full sm:w-64">
                 <Select
                   value={statusFilter}
                   items={STATUS_FILTER_OPTIONS}
@@ -922,11 +1191,11 @@ export function AttendancePage() {
                 </Select>
               </div>
             </CardContent>
-          </Card>
+          </section>
         )}
 
         {/* Loading, Empty, or Responsive Ledger */}
-        {loading ? (
+        {loadingRecords ? (
           <div className="space-y-3">
             <Skeleton className="h-24 w-full rounded-2xl" />
             <Skeleton className="h-24 w-full rounded-2xl" />
@@ -935,11 +1204,11 @@ export function AttendancePage() {
         ) : items.length === 0 ? (
           <EmptyState
             icon={<Clock className="h-5 w-5" />}
-            title={isStaff ? "No attendance submissions match" : "No service hours recorded yet"}
+            title={isStaff ? "No attendance submissions for this event" : "No service hours recorded yet"}
             description={
               isStaff
-                ? "Try switching the status filter above or check back after coordinators scan event check-ins."
-                : "Your QR check-ins and approved manual hour requests will appear here once recorded."
+                ? "Try switching the status filter or selecting another event above."
+                : "Your QR check-ins, geofence logs, and manual hour requests will appear here once recorded."
             }
           />
         ) : (
@@ -951,220 +1220,261 @@ export function AttendancePage() {
                 const isRowBusy = reviewingId === att.id;
                 const isEligibleForCert =
                   !isStaff && (att.approval_status === "approved" || att.approval_status === "adjusted");
+                const rowEvent = eventById.get(att.event_id);
+                const rowEventEnded = isEventEnded(rowEvent) || att.event?.status === "completed" || att.event?.status === "cancelled";
 
                 return (
                   <StaggerItem key={att.id}>
-                    <Card>
-                      <CardContent className="space-y-3 p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            {isStaff && (
-                              <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {att.volunteer?.full_name || att.volunteer_id}
-                              </p>
-                            )}
-                            <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-200">
-                              {att.event?.title || att.event_id}
+                    <div className="glass-card space-y-3 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          {isStaff && (
+                            <p
+                              title={att.volunteer?.full_name || att.volunteer_id}
+                              className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100"
+                            >
+                              {att.volunteer?.full_name || att.volunteer_id}
                             </p>
-                            {isStaff && att.volunteer?.email && (
-                              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                                {att.volunteer.email}
-                              </p>
-                            )}
-                          </div>
-                          <StatusBadge value={att.approval_status} />
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-900/70">
-                          <span className="font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
-                            {att.method.replace(/_/g, " ")}
-                          </span>
-                          <span className="font-bold text-slate-900 dark:text-slate-100">
-                            {att.duration_hours} hrs
-                          </span>
-                        </div>
-
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          {formatIndianDateTime(att.check_in_at)}
-                          {att.check_out_at ? ` -> ${formatIndianTime(att.check_out_at)}` : " (Active)"}
-                        </p>
-
-                        {att.notes && (
-                          <p className="break-words text-xs text-slate-500 dark:text-slate-400">
-                            {att.notes}
-                          </p>
-                        )}
-
-                        {isEligibleForCert && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="w-full"
-                            onClick={() =>
-                              downloadAuthenticatedFile(
-                                `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
-                                `certificate-${att.event_id}.pdf`
-                              )
-                            }
+                          )}
+                          <p
+                            title={att.event?.title || att.event_id}
+                            className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200"
                           >
-                            <Download className="h-3.5 w-3.5" />
-                            Certificate PDF
-                          </Button>
-                        )}
+                            {att.event?.title || att.event_id}
+                          </p>
+                          {isStaff && att.volunteer?.email && (
+                            <p title={att.volunteer.email} className="truncate text-xs text-slate-500 dark:text-slate-400">
+                              {att.volunteer.email}
+                            </p>
+                          )}
+                        </div>
+                        <StatusBadge value={att.approval_status} />
+                      </div>
 
-                        {isStaff && (
-                          <div className="no-print space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                            <div className="flex flex-wrap gap-2">
-                              {!att.check_out_at && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50/80 px-3 py-2 text-xs dark:bg-slate-900/70">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge value={formatMethodBadgeKey(att.method)} />
+                          {att.checkout_method === "auto_checkout" && <StatusBadge value="auto_checkout" />}
+                        </div>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
+                          {att.duration_hours} hrs
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {formatIndianDateTime(att.check_in_at)} IST
+                        {att.check_out_at ? ` → ${formatIndianTime(att.check_out_at)} IST` : " (Active)"}
+                      </p>
+
+                      {att.notes && (
+                        <p title={att.notes} className="line-clamp-2 text-xs text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
+                          {att.notes}
+                        </p>
+                      )}
+
+                      {isEligibleForCert && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          onClick={() =>
+                            handleDownloadPdf(
+                              `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
+                              `certificate-${att.event_id}.pdf`
+                            )
+                          }
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Certificate PDF
+                        </Button>
+                      )}
+
+                      {isStaff && (
+                        <div className="no-print space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                          <div className="flex flex-wrap gap-2">
+                            {!att.check_out_at && !rowEventEnded && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={markingVolId === att.volunteer_id}
+                                className="flex-1 bg-amber-800 text-white hover:bg-amber-900"
+                                onClick={() => handleStaffMark(att.event_id, att.volunteer_id, "checkout")}
+                              >
+                                <LogOut className="h-3.5 w-3.5" />
+                                Check Out
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isRowBusy}
+                              className="flex-1 bg-emerald-700 text-white hover:bg-emerald-800"
+                              onClick={() => handleApproveClick(att)}
+                            >
+                              {att.approval_status === "incomplete" ? "Review & Approve" : "Approve"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isRowBusy}
+                              className="flex-1"
+                              onClick={() => openAdjustEditor(att, "adjusted")}
+                            >
+                              <SlidersHorizontal className="h-3.5 w-3.5" />
+                              Adjust
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              disabled={isRowBusy}
+                              className="flex-1"
+                              onClick={() => submitReview(att.id, "rejected")}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+
+                          {isAdjusting && (
+                            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
+                              <Label htmlFor={`adjust-mobile-${att.id}`} className="text-xs font-semibold">
+                                {adjustTargetStatus === "approved"
+                                  ? "Approve Incomplete Record (Audit Note Required)"
+                                  : "Adjust Verified Hours (Audit Note Required)"}
+                              </Label>
+                              <Input
+                                id={`adjust-mobile-${att.id}`}
+                                type="number"
+                                step="0.25"
+                                min="0.1"
+                                max={MAX_MANUAL_DURATION_HOURS}
+                                value={adjustHoursInput}
+                                onChange={(e) => setAdjustHoursInput(e.target.value)}
+                              />
+                              <div>
+                                <FieldLabelWithCounter
+                                  htmlFor={`adjust-note-mobile-${att.id}`}
+                                  label="Audit Note (min 3 chars)"
+                                  requiredMark
+                                  current={sanitizeText(adjustNoteInput).length}
+                                  max={MAX_NOTES_LENGTH}
+                                />
+                                <Textarea
+                                  id={`adjust-note-mobile-${att.id}`}
+                                  rows={2}
+                                  maxLength={MAX_NOTES_LENGTH}
+                                  value={adjustNoteInput}
+                                  error={Boolean(adjustValidationError)}
+                                  onChange={(e) => setAdjustNoteInput(e.target.value)}
+                                  placeholder="Reason for adjustment or approving incomplete session..."
+                                />
+                              </div>
+                              {adjustValidationError && (
+                                <p className="text-xs font-medium text-destructive">{adjustValidationError}</p>
+                              )}
+                              <div className="flex gap-2">
                                 <Button
                                   type="button"
                                   size="sm"
-                                  disabled={markingVolId === att.volunteer_id}
-                                  className="flex-1 bg-amber-800 text-white hover:bg-amber-900"
-                                  onClick={() => handleStaffMark(att.event_id, att.volunteer_id, "checkout")}
+                                  loading={isRowBusy}
+                                  disabled={Boolean(adjustValidationError) || isRowBusy}
+                                  onClick={() => handleSaveAdjustedHours(att.id)}
                                 >
-                                  <LogOut className="h-3.5 w-3.5" />
-                                  Check Out
+                                  Save &amp; {adjustTargetStatus === "approved" ? "Approve" : "Adjust"}
                                 </Button>
-                              )}
-                              <Button
-                                type="button"
-                                size="sm"
-                                disabled={isRowBusy}
-                                className="flex-1 bg-emerald-700 text-white hover:bg-emerald-800"
-                                onClick={() => submitReview(att.id, "approved")}
-                              >
-                                Approve
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={isRowBusy}
-                                className="flex-1"
-                                onClick={() => openAdjustEditor(att)}
-                              >
-                                <SlidersHorizontal className="h-3.5 w-3.5" />
-                                Adjust
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="destructive"
-                                disabled={isRowBusy}
-                                className="flex-1"
-                                onClick={() => submitReview(att.id, "rejected")}
-                              >
-                                Reject
-                              </Button>
-                            </div>
-
-                            {isAdjusting && (
-                              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
-                                <Label htmlFor={`adjust-mobile-${att.id}`} className="text-xs">
-                                  Adjusted verified hours
-                                </Label>
-                                <div className="flex items-center gap-2">
-                                  <Input
-                                    id={`adjust-mobile-${att.id}`}
-                                    type="number"
-                                    step="0.25"
-                                    min="0.1"
-                                    max={MAX_MANUAL_DURATION_HOURS}
-                                    value={adjustHoursInput}
-                                    error={Boolean(adjustError)}
-                                    onChange={(e) => {
-                                      setAdjustHoursInput(e.target.value);
-                                      setAdjustError("");
-                                    }}
-                                  />
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    loading={isRowBusy}
-                                    onClick={() => handleSaveAdjustedHours(att.id)}
-                                  >
-                                    Save
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => {
-                                      setAdjustingId(null);
-                                      setAdjustError("");
-                                    }}
-                                  >
-                                    Cancel
-                                  </Button>
-                                </div>
-                                {adjustError && <p className="text-xs text-rose-600 dark:text-rose-400">{adjustError}</p>}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setAdjustingId(null)}
+                                >
+                                  Cancel
+                                </Button>
                               </div>
-                            )}
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </StaggerItem>
                 );
               })}
             </StaggerList>
 
             {/* Desktop Tabular Ledger (>=768px) */}
-            <Card className="hidden overflow-hidden md:block">
+            <section className="glass-card hidden overflow-hidden md:block">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+                  <thead className="border-b border-slate-200 bg-slate-50/80 text-slate-600 dark:border-slate-800 dark:bg-slate-950/80 dark:text-slate-300">
                     <tr>
-                      {isStaff && <th className="p-3.5 font-semibold">Volunteer</th>}
-                      <th className="p-3.5 font-semibold">Event &amp; Notes</th>
-                      <th className="p-3.5 font-semibold">Method &amp; Time</th>
-                      <th className="p-3.5 font-semibold">Hours</th>
-                      <th className="p-3.5 font-semibold">Approval</th>
-                      {isStaff && <th className="no-print p-3.5 font-semibold">Actions</th>}
+                      {isStaff && <th className="p-4 font-semibold">Volunteer</th>}
+                      <th className="p-4 font-semibold">Event &amp; Notes</th>
+                      <th className="p-4 font-semibold">Method &amp; Time (IST)</th>
+                      <th className="p-4 font-semibold">Hours</th>
+                      <th className="p-4 font-semibold">Approval</th>
+                      {isStaff && <th className="no-print p-4 font-semibold">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {items.map((att) => {
                       const isAdjusting = adjustingId === att.id;
                       const isRowBusy = reviewingId === att.id;
+                      const rowEvent = eventById.get(att.event_id);
+                      const rowEventEnded = isEventEnded(rowEvent) || att.event?.status === "completed" || att.event?.status === "cancelled";
+
                       return (
                         <React.Fragment key={att.id}>
                           <tr className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-900/50">
                             {isStaff && (
-                              <td className="max-w-[200px] p-3.5 align-top">
-                                <div className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                              <td className="max-w-[200px] p-4 align-top">
+                                <div
+                                  title={att.volunteer?.full_name || att.volunteer_id}
+                                  className="truncate font-semibold text-slate-900 dark:text-slate-100"
+                                >
                                   {att.volunteer?.full_name || att.volunteer_id}
                                 </div>
-                                <div className="truncate text-slate-500 dark:text-slate-400">
+                                <div
+                                  title={att.volunteer?.email}
+                                  className="truncate text-slate-500 dark:text-slate-400"
+                                >
                                   {att.volunteer?.email}
                                 </div>
                               </td>
                             )}
-                            <td className="max-w-[280px] p-3.5 align-top">
-                              <div className="font-medium text-slate-900 dark:text-slate-100">
+                            <td className="max-w-[260px] p-4 align-top">
+                              <div
+                                title={att.event?.title || att.event_id}
+                                className="truncate font-medium text-slate-900 dark:text-slate-100"
+                              >
                                 {att.event?.title || att.event_id}
                               </div>
                               {att.notes && (
-                                <div className="mt-0.5 break-words text-slate-500 dark:text-slate-400">
+                                <div
+                                  title={att.notes}
+                                  className="mt-0.5 truncate text-slate-500 dark:text-slate-400"
+                                >
                                   {att.notes}
                                 </div>
                               )}
                             </td>
-                            <td className="whitespace-nowrap p-3.5 align-top">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-400">
-                                {att.method.replace(/_/g, " ")}
+                            <td className="whitespace-nowrap p-4 align-top">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <StatusBadge value={formatMethodBadgeKey(att.method)} />
+                                {att.checkout_method === "auto_checkout" && (
+                                  <StatusBadge value="auto_checkout" />
+                                )}
                               </div>
-                              <div className="mt-0.5 text-slate-500 dark:text-slate-400">
-                                {formatIndianDateTime(att.check_in_at)}
-                                {att.check_out_at ? ` -> ${formatIndianTime(att.check_out_at)}` : " (Active)"}
+                              <div className="mt-1 text-slate-600 dark:text-slate-300">
+                                {formatIndianDateTime(att.check_in_at)} IST
+                                {att.check_out_at ? ` → ${formatIndianTime(att.check_out_at)} IST` : " (Active)"}
                               </div>
                             </td>
-                            <td className="whitespace-nowrap p-3.5 align-top font-bold text-slate-900 dark:text-slate-100">
+                            <td className="whitespace-nowrap p-4 align-top font-bold tabular-nums text-slate-900 dark:text-slate-100">
                               {att.duration_hours} hrs
                             </td>
-                            <td className="p-3.5 align-top">
+                            <td className="p-4 align-top">
                               <div className="flex flex-wrap items-center gap-2">
                                 <StatusBadge value={att.approval_status} />
                                 {!isStaff &&
@@ -1174,7 +1484,7 @@ export function AttendancePage() {
                                       variant="outline"
                                       size="sm"
                                       onClick={() =>
-                                        downloadAuthenticatedFile(
+                                        handleDownloadPdf(
                                           `/reports/volunteers/me/certificate/${att.event_id}.pdf`,
                                           `certificate-${att.event_id}.pdf`
                                         )
@@ -1187,9 +1497,9 @@ export function AttendancePage() {
                               </div>
                             </td>
                             {isStaff && (
-                              <td className="no-print p-3.5 align-top">
+                              <td className="no-print p-4 align-top">
                                 <div className="flex flex-wrap gap-1.5">
-                                  {!att.check_out_at && (
+                                  {!att.check_out_at && !rowEventEnded && (
                                     <Button
                                       type="button"
                                       size="sm"
@@ -1200,21 +1510,24 @@ export function AttendancePage() {
                                       Check Out
                                     </Button>
                                   )}
+                                  {!att.check_out_at && rowEventEnded && (
+                                    <StatusBadge value="ended" label="Event Ended" />
+                                  )}
                                   <Button
                                     type="button"
                                     size="sm"
                                     disabled={isRowBusy}
                                     className="bg-emerald-700 text-white hover:bg-emerald-800"
-                                    onClick={() => submitReview(att.id, "approved")}
+                                    onClick={() => handleApproveClick(att)}
                                   >
-                                    Approve
+                                    {att.approval_status === "incomplete" ? "Review & Approve" : "Approve"}
                                   </Button>
                                   <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
                                     disabled={isRowBusy}
-                                    onClick={() => openAdjustEditor(att)}
+                                    onClick={() => openAdjustEditor(att, "adjusted")}
                                   >
                                     Adjust
                                   </Button>
@@ -1233,12 +1546,14 @@ export function AttendancePage() {
                           </tr>
                           {isStaff && isAdjusting && (
                             <tr className="no-print bg-slate-50/90 dark:bg-slate-900/80">
-                              <td colSpan={6} className="p-3.5">
-                                <div className="flex flex-wrap items-center gap-3">
-                                  <Label htmlFor={`adjust-desktop-${att.id}`} className="text-xs font-semibold">
-                                    Adjusted verified hours for {att.volunteer?.full_name || "volunteer"}:
-                                  </Label>
-                                  <div className="w-32">
+                              <td colSpan={6} className="p-4">
+                                <div className="grid gap-3 md:grid-cols-12 md:items-end">
+                                  <div className="md:col-span-3">
+                                    <Label htmlFor={`adjust-desktop-${att.id}`} className="text-xs font-semibold">
+                                      {adjustTargetStatus === "approved"
+                                        ? `Verified hours (${att.volunteer?.full_name || "volunteer"})`
+                                        : `Adjusted hours (${att.volunteer?.full_name || "volunteer"})`}
+                                    </Label>
                                     <Input
                                       id={`adjust-desktop-${att.id}`}
                                       type="number"
@@ -1246,38 +1561,51 @@ export function AttendancePage() {
                                       min="0.1"
                                       max={MAX_MANUAL_DURATION_HOURS}
                                       value={adjustHoursInput}
-                                      error={Boolean(adjustError)}
-                                      onChange={(e) => {
-                                        setAdjustHoursInput(e.target.value);
-                                        setAdjustError("");
-                                      }}
+                                      onChange={(e) => setAdjustHoursInput(e.target.value)}
                                     />
                                   </div>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    loading={isRowBusy}
-                                    onClick={() => handleSaveAdjustedHours(att.id)}
-                                  >
-                                    Save Hours
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => {
-                                      setAdjustingId(null);
-                                      setAdjustError("");
-                                    }}
-                                  >
-                                    Cancel
-                                  </Button>
-                                  {adjustError && (
-                                    <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                                      {adjustError}
-                                    </span>
-                                  )}
+                                  <div className="md:col-span-6">
+                                    <FieldLabelWithCounter
+                                      htmlFor={`adjust-note-desktop-${att.id}`}
+                                      label="Required Audit Note (min 3 chars)"
+                                      requiredMark
+                                      current={sanitizeText(adjustNoteInput).length}
+                                      max={MAX_NOTES_LENGTH}
+                                    />
+                                    <Input
+                                      id={`adjust-note-desktop-${att.id}`}
+                                      maxLength={MAX_NOTES_LENGTH}
+                                      value={adjustNoteInput}
+                                      error={Boolean(adjustValidationError)}
+                                      onChange={(e) => setAdjustNoteInput(e.target.value)}
+                                      placeholder="Explain hours adjustment or incomplete auto-checkout verification..."
+                                    />
+                                  </div>
+                                  <div className="flex gap-2 md:col-span-3">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      loading={isRowBusy}
+                                      disabled={Boolean(adjustValidationError) || isRowBusy}
+                                      onClick={() => handleSaveAdjustedHours(att.id)}
+                                    >
+                                      Save &amp; {adjustTargetStatus === "approved" ? "Approve" : "Adjust"}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => setAdjustingId(null)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
                                 </div>
+                                {adjustValidationError && (
+                                  <p className="mt-2 text-xs font-medium text-destructive">
+                                    {adjustValidationError}
+                                  </p>
+                                )}
                               </td>
                             </tr>
                           )}
@@ -1287,7 +1615,7 @@ export function AttendancePage() {
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </section>
           </>
         )}
       </div>

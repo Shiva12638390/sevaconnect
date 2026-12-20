@@ -1,3 +1,4 @@
+from datetime import datetime
 import io
 import zipfile
 from typing import Literal
@@ -27,6 +28,7 @@ from app.services.qr_service import (
     render_qr_data_uri,
 )
 from app.services.rate_limit_service import get_client_ip
+from app.services.time_service import ensure_utc, format_ist, format_ist_date
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -66,7 +68,7 @@ async def _format_id_card_entry(db: AsyncIOMotorDatabase, vol: dict) -> dict:
         "skills_text": ", ".join(vol.get("skills", [])),
         "emergency_text": f"{em.get('name', '')} {em.get('phone', '')}".strip(),
         "qr_version": int(vol.get("qr_version", 1)),
-        "expires_date": exp.strftime("%Y-%m-%d"),
+        "expires_date": format_ist_date(exp),
         "qr_uri": render_qr_data_uri(token),
         "avatar_uri": await load_avatar_data_uri(db, vol),
     }
@@ -129,7 +131,7 @@ async def download_certificate_pdf(
         "event_title": event_doc.get("title", ""),
         "cause": event_doc.get("cause", ""),
         "city": event_doc.get("city", ""),
-        "event_date": event_doc["start_at"].strftime("%Y-%m-%d"),
+        "event_date": format_ist_date(event_doc["start_at"]),
         "hours": hours,
         "ref_code": ref_code,
         "qr_uri": render_qr_data_uri(f"SevaConnectCert:{ref_code}:{vol.get('full_name', '')}:{hours}h"),
@@ -152,8 +154,8 @@ async def download_hours_summary_pdf(
     rows = [
         {
             "event_title": ev_map.get(a["event_id"], "Event"),
-            "check_in": a["check_in_at"].strftime("%Y-%m-%d %H:%M"),
-            "check_out": a["check_out_at"].strftime("%Y-%m-%d %H:%M") if a.get("check_out_at") else "—",
+            "check_in": format_ist(a["check_in_at"]),
+            "check_out": format_ist(a["check_out_at"]) if a.get("check_out_at") else "—",
             "method": a.get("method", ""),
             "approval_status": a.get("approval_status", "pending"),
             "hours": a.get("duration_hours", 0.0),
@@ -186,8 +188,8 @@ async def download_schedule_pdf(
             {
                 "event_title": ev.get("title", "Event"),
                 "shift_title": sh.get("title", ""),
-                "start": sh["start_at"].strftime("%Y-%m-%d %H:%M"),
-                "end": sh["end_at"].strftime("%Y-%m-%d %H:%M"),
+                "start": format_ist(sh["start_at"]),
+                "end": format_ist(sh["end_at"]),
                 "venue": f"{ev.get('address', '')}, {ev.get('city', '')}".strip(", "),
             }
         )
@@ -231,7 +233,7 @@ async def download_admin_volunteer_profile_pdf(
     rows = [
         {
             "event_title": ev_map.get(a["event_id"], "Event"),
-            "check_in": a["check_in_at"].strftime("%Y-%m-%d %H:%M"),
+            "check_in": format_ist(a["check_in_at"]),
             "hours": a.get("duration_hours", 0.0),
             "approval_status": a.get("approval_status", "pending"),
         }
@@ -268,7 +270,7 @@ async def download_event_attendance_sheet_pdf(
         for v in vols
     ]
     token, _, _, _ = issue_event_qr_token(event_doc)
-    ev_ctx = {**event_doc, "start_str": event_doc["start_at"].strftime("%Y-%m-%d %H:%M")}
+    ev_ctx = {**event_doc, "start_str": format_ist(event_doc["start_at"])}
     pdf_bytes = render_event_attendance_sheet_pdf(ev_ctx, roster, render_qr_data_uri(token))
     return _pdf_response(pdf_bytes, f"attendance-sheet-{event_id}.pdf")
 
@@ -304,7 +306,7 @@ async def download_admin_hours_pdf(
         {
             "volunteer_name": vol_map.get(a["volunteer_id"], "Volunteer"),
             "event_title": ev_map.get(a["event_id"], "Event"),
-            "check_in": a["check_in_at"].strftime("%Y-%m-%d %H:%M"),
+            "check_in": format_ist(a["check_in_at"]),
             "method": a.get("method", ""),
             "approval_status": a.get("approval_status", "pending"),
             "hours": float(a.get("duration_hours", 0.0)),
@@ -319,26 +321,51 @@ async def download_admin_hours_pdf(
 @router.get("/admin/impact.pdf")
 async def download_impact_report_pdf(
     period: Literal["monthly", "annual"] = Query(default="monthly"),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     admin_user: dict = Depends(require_roles("admin")),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
-    vols = await db.users.find({"role": "volunteer", "status": "approved"}).to_list(length=1000)
-    events = await db.events.find({}).to_list(length=500)
-    atts = await db.attendance.find({"approval_status": {"$in": ["approved", "adjusted"]}}).to_list(length=2000)
+    from_utc = ensure_utc(date_from) if date_from else None
+    to_utc = ensure_utc(date_to) if date_to else None
 
-    total_hours = round(sum(float(a.get("duration_hours", 0.0)) for a in atts) + sum(float(v.get("total_verified_hours", 0.0)) for v in vols if False), 2)
-    # Include seeded baseline total_verified_hours when attendance rows aren't present for legacy hours
-    user_hours_sum = round(sum(float(v.get("total_verified_hours", 0.0)) for v in vols), 2)
-    reported_hours = max(total_hours, user_hours_sum)
+    event_query: dict = {}
+    if from_utc and to_utc:
+        event_query = {"start_at": {"$lte": to_utc}, "end_at": {"$gte": from_utc}}
+    elif from_utc:
+        event_query = {"end_at": {"$gte": from_utc}}
+    elif to_utc:
+        event_query = {"start_at": {"$lte": to_utc}}
+
+    att_query: dict = {"approval_status": {"$in": ["approved", "adjusted"]}}
+    if from_utc or to_utc:
+        att_range: dict = {}
+        if from_utc:
+            att_range["$gte"] = from_utc
+        if to_utc:
+            att_range["$lte"] = to_utc
+        att_query["check_in_at"] = att_range
+
+    vols = await db.users.find({"role": "volunteer", "status": "approved"}).to_list(length=None)
+    events = await db.events.find(event_query).to_list(length=None)
+    atts = await db.attendance.find(att_query).to_list(length=None)
+
+    reported_hours = round(sum(float(a.get("duration_hours", 0.0)) for a in atts), 2)
 
     ev_by_id = {e["_id"]: e for e in events}
+    missing_ev_ids = list({a["event_id"] for a in atts if a.get("event_id") and a["event_id"] not in ev_by_id})
+    if missing_ev_ids:
+        extra_evs = await db.events.find({"_id": {"$in": missing_ev_ids}}).to_list(length=None)
+        for e in extra_evs:
+            ev_by_id[e["_id"]] = e
+
     cause_stats: dict[str, dict] = {}
     for ev in events:
         c = ev.get("cause", "General")
         cause_stats.setdefault(c, {"cause": c, "events": 0, "hours": 0.0})
         cause_stats[c]["events"] += 1
     for a in atts:
-        ev = ev_by_id.get(a["event_id"])
+        ev = ev_by_id.get(a.get("event_id"))
         if ev:
             c = ev.get("cause", "General")
             cause_stats.setdefault(c, {"cause": c, "events": 0, "hours": 0.0})
@@ -352,12 +379,36 @@ async def download_impact_report_pdf(
             {
                 "cause": v["cause"],
                 "events": v["events"],
-                "hours": round(v["hours"], 1),
+                "hours": round(v["hours"], 2),
                 "bar_width": max(18, int((metric / max_val) * 240)),
             }
         )
 
-    top_vols = sorted(vols, key=lambda x: -float(x.get("total_verified_hours", 0.0)))[:8]
+    vol_hours: dict = {}
+    vol_events: dict = {}
+    for a in atts:
+        vid = a.get("volunteer_id")
+        if not vid:
+            continue
+        vol_hours[vid] = round(vol_hours.get(vid, 0.0) + float(a.get("duration_hours", 0.0)), 2)
+        vol_events.setdefault(vid, set()).add(a.get("event_id"))
+
+    if from_utc or to_utc:
+        top_vols = sorted(
+            [
+                {
+                    "full_name": v.get("full_name", ""),
+                    "city": v.get("city", ""),
+                    "total_verified_hours": vol_hours.get(v["_id"], 0.0),
+                    "events_completed": len(vol_events.get(v["_id"], set())),
+                }
+                for v in vols
+            ],
+            key=lambda x: (-x["total_verified_hours"], -x["events_completed"]),
+        )[:8]
+    else:
+        top_vols = sorted(vols, key=lambda x: -float(x.get("total_verified_hours", 0.0)))[:8]
+
     summary = {
         "approved_volunteers": len(vols),
         "total_events": len(events),
@@ -365,6 +416,10 @@ async def download_impact_report_pdf(
         "estimated_value": int(reported_hours * 300),
     }
     label = "Monthly" if period == "monthly" else "Annual"
+    if from_utc or to_utc:
+        from_s = format_ist_date(from_utc) if from_utc else "Start"
+        to_s = format_ist_date(to_utc) if to_utc else "Present"
+        label = f"{label} ({from_s} - {to_s})"
     pdf_bytes = render_impact_report_pdf(summary, cause_rows, top_vols, label)
     return _pdf_response(pdf_bytes, f"sevaconnect-{period}-impact-report.pdf")
 
@@ -406,7 +461,7 @@ async def download_bulk_certificates(
                 "event_title": event_doc.get("title", ""),
                 "cause": event_doc.get("cause", ""),
                 "city": event_doc.get("city", ""),
-                "event_date": event_doc["start_at"].strftime("%Y-%m-%d"),
+                "event_date": format_ist_date(event_doc["start_at"]),
                 "hours": hrs,
                 "ref_code": ref_code,
                 "qr_uri": render_qr_data_uri(f"SevaConnectCert:{ref_code}:{vol.get('full_name', '')}:{hrs}h"),
@@ -508,15 +563,15 @@ async def export_dataset(
         ]
     elif dataset == "events":
         events = await db.events.find({}).sort("start_at", 1).to_list(length=500)
-        headers = ["ID", "Title", "Cause", "City", "Start", "End", "Status", "Approved", "Needed"]
+        headers = ["ID", "Title", "Cause", "City", "Start (IST)", "End (IST)", "Status", "Approved", "Needed"]
         rows = [
             [
                 oid_str(e["_id"]),
                 e.get("title", ""),
                 e.get("cause", ""),
                 e.get("city", ""),
-                e["start_at"].isoformat(),
-                e["end_at"].isoformat(),
+                format_ist(e["start_at"]),
+                format_ist(e["end_at"]),
                 e.get("status", ""),
                 int(e.get("approved_count", 0)),
                 int(e.get("volunteers_needed", 0)),
@@ -533,14 +588,14 @@ async def export_dataset(
         atts = await db.attendance.find(query).sort("check_in_at", -1).to_list(length=1000)
         ev_map = {e["_id"]: e.get("title", "") for e in await db.events.find({}).to_list(length=500)}
         vol_map = {v["_id"]: v.get("full_name", "") for v in await db.users.find({}).to_list(length=1000)}
-        headers = ["ID", "Volunteer", "Event", "Check-In", "Check-Out", "Method", "Approval", "Hours"]
+        headers = ["ID", "Volunteer", "Event", "Check-In (IST)", "Check-Out (IST)", "Method", "Approval", "Hours"]
         rows = [
             [
                 oid_str(a["_id"]),
                 vol_map.get(a["volunteer_id"], ""),
                 ev_map.get(a["event_id"], ""),
-                a["check_in_at"].isoformat(),
-                a["check_out_at"].isoformat() if a.get("check_out_at") else "",
+                format_ist(a["check_in_at"]),
+                format_ist(a["check_out_at"]) if a.get("check_out_at") else "",
                 a.get("method", ""),
                 a.get("approval_status", ""),
                 float(a.get("duration_hours", 0.0)),

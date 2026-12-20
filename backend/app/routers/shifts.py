@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
@@ -14,13 +14,31 @@ from app.dependencies import (
 from app.models.schemas import ShiftCreate, ShiftUpdate, oid_str, parse_oid, serialize_event, serialize_shift
 from app.services.audit_service import log_audit
 from app.services.rate_limit_service import get_client_ip
-from app.services.security import utcnow
+from app.services.time_service import ensure_utc, utcnow
 
 router = APIRouter(tags=["shifts"])
 
 
-def _ensure_aware(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+def _assert_event_open_for_shift_mutations(event_doc: dict) -> None:
+    if event_doc.get("status") in ("completed", "cancelled", "draft") or ensure_utc(event_doc["end_at"]) <= utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Event has already ended or is closed.",
+        )
+
+
+def _shift_audit_snapshot(doc: dict) -> dict:
+    start_at = ensure_utc(doc.get("start_at"))
+    end_at = ensure_utc(doc.get("end_at"))
+    return {
+        "title": doc.get("title", ""),
+        "description": doc.get("description", ""),
+        "start_at": start_at.isoformat() if start_at else None,
+        "end_at": end_at.isoformat() if end_at else None,
+        "capacity": int(doc.get("capacity", 0)),
+        "status": doc.get("status", "open"),
+        "required_skills": doc.get("required_skills", []),
+    }
 
 
 async def _find_overlapping_shift(
@@ -69,12 +87,14 @@ async def create_shift(
     if not event_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
     assert_event_staff(current_user, event_doc)
+    _assert_event_open_for_shift_mutations(event_doc)
 
-    start_at = _ensure_aware(payload.start_at)
-    end_at = _ensure_aware(payload.end_at)
+    start_at = ensure_utc(payload.start_at)
+    end_at = ensure_utc(payload.end_at)
     if end_at <= start_at:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Shift end_at must be after start_at.")
 
+    now = utcnow()
     doc = {
         "event_id": ev_oid,
         "title": payload.title.strip(),
@@ -82,9 +102,11 @@ async def create_shift(
         "start_at": start_at,
         "end_at": end_at,
         "capacity": payload.capacity,
+        "status": "open",
         "assigned_volunteer_ids": [],
         "required_skills": sorted({s.strip().lower() for s in payload.required_skills if s.strip()}),
-        "created_at": utcnow(),
+        "created_at": now,
+        "updated_at": now,
     }
     res = await db.shifts.insert_one(doc)
     doc["_id"] = res.inserted_id
@@ -96,6 +118,7 @@ async def create_shift(
         resource_type="shift",
         resource_id=oid_str(doc["_id"]),
         details={"event_id": event_id, "title": doc["title"]},
+        after_value=_shift_audit_snapshot(doc),
         ip_address=get_client_ip(request),
     )
     return serialize_shift(doc)
@@ -119,14 +142,23 @@ async def update_shift(
     if not event_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent event not found.")
     assert_event_staff(current_user, event_doc)
+    _assert_event_open_for_shift_mutations(event_doc)
 
+    if shift_doc.get("status") == "closed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Shift is closed and cannot be updated.")
+
+    before_snapshot = _shift_audit_snapshot(shift_doc)
     data = payload.model_dump(exclude_none=True)
+    if "title" in data:
+        data["title"] = data["title"].strip()
+    if "description" in data:
+        data["description"] = data["description"].strip()
     if "start_at" in data:
-        data["start_at"] = _ensure_aware(data["start_at"])
+        data["start_at"] = ensure_utc(data["start_at"])
     if "end_at" in data:
-        data["end_at"] = _ensure_aware(data["end_at"])
-    new_start = data.get("start_at", _ensure_aware(shift_doc["start_at"]))
-    new_end = data.get("end_at", _ensure_aware(shift_doc["end_at"]))
+        data["end_at"] = ensure_utc(data["end_at"])
+    new_start = data.get("start_at", ensure_utc(shift_doc["start_at"]))
+    new_end = data.get("end_at", ensure_utc(shift_doc["end_at"]))
     if new_end <= new_start:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Shift end_at must be after start_at.")
 
@@ -139,6 +171,7 @@ async def update_shift(
     if "required_skills" in data:
         data["required_skills"] = sorted({s.strip().lower() for s in data["required_skills"] if s.strip()})
 
+    data["updated_at"] = utcnow()
     await db.shifts.update_one({"_id": sh_oid}, {"$set": data})
     updated = await db.shifts.find_one({"_id": sh_oid})
     await log_audit(
@@ -148,6 +181,8 @@ async def update_shift(
         action="shift_updated",
         resource_type="shift",
         resource_id=shift_id,
+        before_value=before_snapshot,
+        after_value=_shift_audit_snapshot(updated),
         ip_address=get_client_ip(request),
     )
     return serialize_shift(updated)
@@ -170,7 +205,9 @@ async def delete_shift(
     if not event_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent event not found.")
     assert_event_staff(current_user, event_doc)
+    _assert_event_open_for_shift_mutations(event_doc)
 
+    before_snapshot = _shift_audit_snapshot(shift_doc)
     await db.shifts.delete_one({"_id": sh_oid})
     await log_audit(
         db,
@@ -179,6 +216,7 @@ async def delete_shift(
         action="shift_deleted",
         resource_type="shift",
         resource_id=shift_id,
+        before_value=before_snapshot,
         ip_address=get_client_ip(request),
     )
     return {"message": "Shift deleted."}
@@ -198,6 +236,14 @@ async def signup_for_shift(
     if not shift_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shift not found.")
 
+    event_doc = await db.events.find_one({"_id": shift_doc["event_id"]})
+    if not event_doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent event not found.")
+    _assert_event_open_for_shift_mutations(event_doc)
+
+    if shift_doc.get("status") == "closed" or ensure_utc(shift_doc["end_at"]) <= utcnow():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Shift is closed or has already ended.")
+
     # 1. Require an approved application for the parent event
     approved_app = await db.applications.find_one(
         {
@@ -212,8 +258,8 @@ async def signup_for_shift(
             detail="An approved event application is required before signing up for shifts.",
         )
 
-    shift_start = _ensure_aware(shift_doc["start_at"])
-    shift_end = _ensure_aware(shift_doc["end_at"])
+    shift_start = ensure_utc(shift_doc["start_at"])
+    shift_end = ensure_utc(shift_doc["end_at"])
 
     # 2. Pre-check time-overlap conflict
     conflict = await _find_overlapping_shift(db, volunteer["_id"], shift_start, shift_end, exclude_shift_oid=sh_oid)
@@ -227,6 +273,7 @@ async def signup_for_shift(
     updated = await db.shifts.find_one_and_update(
         {
             "_id": sh_oid,
+            "status": {"$ne": "closed"},
             "assigned_volunteer_ids": {"$ne": volunteer["_id"]},
             "$expr": {"$lt": [{"$size": "$assigned_volunteer_ids"}, "$capacity"]},
         },
@@ -235,6 +282,8 @@ async def signup_for_shift(
     )
     if not updated:
         latest = await db.shifts.find_one({"_id": sh_oid})
+        if latest and latest.get("status") == "closed":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Shift is closed.")
         if latest and volunteer["_id"] in latest.get("assigned_volunteer_ids", []):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You are already signed up for this shift.")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This shift is already full.")
@@ -271,6 +320,14 @@ async def cancel_shift_signup(
     sh_oid = parse_oid(shift_id)
     if not sh_oid:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shift not found.")
+    shift_doc = await db.shifts.find_one({"_id": sh_oid})
+    if not shift_doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shift not found.")
+    event_doc = await db.events.find_one({"_id": shift_doc["event_id"]})
+    if not event_doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent event not found.")
+    _assert_event_open_for_shift_mutations(event_doc)
+
     updated = await db.shifts.find_one_and_update(
         {"_id": sh_oid},
         {"$pull": {"assigned_volunteer_ids": volunteer["_id"]}},
@@ -293,6 +350,7 @@ async def cancel_shift_signup(
 
 @router.get("/api/shifts/calendar")
 async def shift_calendar(
+    upcoming_only: bool = False,
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
@@ -304,6 +362,10 @@ async def shift_calendar(
         ev_ids = await get_coordinator_event_ids(db, current_user["_id"])
         query["event_id"] = {"$in": ev_ids}
 
+    if upcoming_only:
+        query["end_at"] = {"$gt": utcnow()}
+        query["status"] = {"$ne": "closed"}
+
     shifts = await db.shifts.find(query).sort("start_at", 1).to_list(length=300)
     ev_ids = list({s["event_id"] for s in shifts})
     events = await db.events.find({"_id": {"$in": ev_ids}}).to_list(length=200)
@@ -312,7 +374,10 @@ async def shift_calendar(
     uid = oid_str(current_user["_id"])
     items = []
     for sh in shifts:
+        ev_serialized = ev_map.get(sh["event_id"])
+        if upcoming_only and ev_serialized and ev_serialized.get("status") in ("completed", "cancelled", "draft"):
+            continue
         item = serialize_shift(sh, current_user_id=uid)
-        item["event"] = ev_map.get(sh["event_id"])
+        item["event"] = ev_serialized
         items.append(item)
     return {"items": items, "total": len(items)}

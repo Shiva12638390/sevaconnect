@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { animate, motion, useReducedMotion } from "framer-motion";
+import { animate, motion, useReducedMotion } from "motion/react";
 import { formatIndianNumber } from "@/lib/formatters";
+import { useRouteTransition } from "./RouteTransitionOverlay";
 
 export function PageTransition({ children }: { children: React.ReactNode }) {
   const reduced = useReducedMotion();
+  const routeTransition = useRouteTransition();
+  const [mountedDuringShutter] = useState(() => Boolean(routeTransition?.isTransitioning));
+  const skipFade = Boolean(reduced) || mountedDuringShutter;
+
   return (
     <motion.div
-      initial={reduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
+      initial={skipFade ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduced ? 0 : 0.22, ease: "easeOut" }}
+      transition={{ duration: skipFade ? 0 : 0.22, ease: "easeOut" }}
     >
       {children}
     </motion.div>
@@ -25,12 +30,16 @@ export function AnimatedCard({
   delay?: number;
 }) {
   const reduced = useReducedMotion();
+  const routeTransition = useRouteTransition();
+  const [mountedDuringShutter] = useState(() => Boolean(routeTransition?.isTransitioning));
+  const skipFade = Boolean(reduced) || mountedDuringShutter;
+
   return (
     <motion.div
-      initial={reduced ? { opacity: 1 } : { opacity: 0, y: 12 }}
+      initial={skipFade ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: reduced ? 0 : 0.28, delay: reduced ? 0 : delay, ease: "easeOut" }}
+      transition={{ duration: skipFade ? 0 : 0.28, delay: skipFade ? 0 : delay, ease: "easeOut" }}
       whileHover={reduced ? undefined : { y: -2 }}
       className={className}
     >

@@ -15,6 +15,7 @@ from app.models.schemas import (
     VolunteerProfileUpdate,
     oid_str,
     parse_oid,
+    serialize_event,
     serialize_user,
 )
 from app.services.audit_service import log_audit
@@ -32,7 +33,8 @@ from app.services.rate_limit_service import (
     get_client_ip,
     record_failed_attempt,
 )
-from app.services.security import hash_secret, utcnow, validate_qr_pin, verify_secret
+from app.services.security import hash_secret, validate_qr_pin, verify_secret
+from app.services.time_service import ensure_utc, utcnow
 
 router = APIRouter(prefix="/api/volunteers", tags=["volunteers"])
 
@@ -40,6 +42,36 @@ router = APIRouter(prefix="/api/volunteers", tags=["volunteers"])
 @router.get("/me")
 async def get_my_profile(current_user: dict = Depends(get_current_user)):
     return serialize_user(current_user)
+
+
+@router.get("/me/bookmarks")
+async def get_my_bookmarked_events(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_db),
+):
+    raw_ids = current_user.get("bookmarked_event_ids", [])
+    ev_oids = [eid if not isinstance(eid, str) else parse_oid(eid) for eid in raw_ids]
+    ev_oids = [eid for eid in ev_oids if eid is not None]
+    if not ev_oids:
+        return {"items": [], "total": 0}
+
+    query: dict = {"_id": {"$in": ev_oids}}
+    if current_user.get("role") not in ("admin", "coordinator"):
+        query["status"] = {"$ne": "draft"}
+
+    docs = await db.events.find(query).sort("start_at", 1).to_list(length=None)
+    apps = await db.applications.find(
+        {"volunteer_id": current_user["_id"], "event_id": {"$in": ev_oids}}
+    ).to_list(length=None)
+    app_map = {a["event_id"]: a.get("status") for a in apps}
+
+    items = []
+    for d in docs:
+        item = serialize_event(d)
+        item["is_bookmarked"] = True
+        item["my_application_status"] = app_map.get(d["_id"])
+        items.append(item)
+    return {"items": items, "total": len(items)}
 
 
 @router.put("/me")
@@ -55,11 +87,16 @@ async def update_my_profile(
     lat = data.pop("lat", None)
     lng = data.pop("lng", None)
 
+    for str_field in ("full_name", "phone", "bio", "address", "house_building", "street", "area", "landmark", "state", "city", "pincode"):
+        if str_field in data and isinstance(data[str_field], str):
+            data[str_field] = data[str_field].strip()
+
     if "skills" in data:
         data["skills"] = sorted({s.strip().lower() for s in data["skills"] if s.strip()})
     if "languages" in data:
         data["languages"] = sorted({lang.strip().lower() for lang in data["languages"] if lang.strip()})
 
+    before_snapshot = {k: current_user.get(k) for k in data.keys()}
     updates.update(data)
 
     if lat is not None and lng is not None:
@@ -75,6 +112,7 @@ async def update_my_profile(
 
     await db.users.update_one({"_id": current_user["_id"]}, {"$set": updates})
     updated = await db.users.find_one({"_id": current_user["_id"]})
+    after_snapshot = {k: updated.get(k) for k in data.keys()}
     await log_audit(
         db,
         actor_id=oid_str(current_user["_id"]),
@@ -82,6 +120,8 @@ async def update_my_profile(
         action="profile_updated",
         resource_type="user",
         resource_id=oid_str(current_user["_id"]),
+        before_value=before_snapshot,
+        after_value=after_snapshot,
         ip_address=get_client_ip(request),
     )
     return serialize_user(updated)
@@ -150,6 +190,18 @@ async def upload_avatar(
     await db.users.update_one({"_id": current_user["_id"]}, {"$set": {"photo_file": meta, "updated_at": utcnow()}})
     if old_meta:
         await delete_private_upload(db, old_meta)
+    await log_audit(
+        db,
+        actor_id=uid,
+        actor_role=current_user["role"],
+        action="avatar_uploaded",
+        resource_type="user",
+        resource_id=uid,
+        details={"mime_type": meta["mime_type"], "size_bytes": meta["size_bytes"], "storage": meta["storage"]},
+        before_value={"photo_file_id": old_meta.get("file_id") if old_meta else None},
+        after_value={"photo_file_id": meta["file_id"], "mime_type": meta["mime_type"]},
+        ip_address=ip,
+    )
     return {
         "message": "Avatar uploaded to persistent GridFS storage.",
         "meta": {
@@ -673,6 +725,8 @@ async def update_volunteer_status(
         resource_type="user",
         resource_id=user_id,
         details={"old_status": target.get("status"), "new_status": payload.status, "reason": payload.reason},
+        before_value={"status": target.get("status")},
+        after_value={"status": payload.status, "reason": payload.reason},
         ip_address=get_client_ip(request),
     )
     return serialize_user(updated)
@@ -690,7 +744,11 @@ async def update_background_check(
     if not target_oid:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    res = await db.users.update_one(
+    target = await db.users.find_one({"_id": target_oid})
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    await db.users.update_one(
         {"_id": target_oid},
         {
             "$set": {
@@ -700,8 +758,6 @@ async def update_background_check(
             }
         },
     )
-    if res.matched_count == 0:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
     updated = await db.users.find_one({"_id": target_oid})
     await log_audit(
@@ -712,6 +768,14 @@ async def update_background_check(
         resource_type="user",
         resource_id=user_id,
         details={"background_check_status": payload.background_check_status},
+        before_value={
+            "background_check_status": target.get("background_check_status"),
+            "background_check_notes": target.get("background_check_notes", ""),
+        },
+        after_value={
+            "background_check_status": payload.background_check_status,
+            "background_check_notes": payload.notes.strip(),
+        },
         ip_address=get_client_ip(request),
     )
     return serialize_user(updated)
@@ -762,6 +826,8 @@ async def update_user_role(
         resource_type="user",
         resource_id=user_id,
         details={"old_role": old_role, "role": payload.role},
+        before_value={"role": old_role},
+        after_value={"role": payload.role},
         ip_address=get_client_ip(request),
     )
     return serialize_user(updated)

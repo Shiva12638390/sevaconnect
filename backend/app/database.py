@@ -10,7 +10,7 @@ _db: Optional[AsyncIOMotorDatabase] = None
 
 
 def create_mongo_client(uri: str) -> AsyncIOMotorClient:
-    kwargs: dict = {"serverSelectionTimeoutMS": 10000}
+    kwargs: dict = {"serverSelectionTimeoutMS": 10000, "tz_aware": True}
     if uri.startswith("mongodb+srv://") or "tls=true" in uri.lower() or "ssl=true" in uri.lower():
         kwargs["tlsCAFile"] = certifi.where()
     return AsyncIOMotorClient(uri, **kwargs)
@@ -51,6 +51,7 @@ async def init_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.users.create_index([("location", GEOSPHERE)])
     await db.users.create_index([("role", ASCENDING), ("status", ASCENDING)])
     await db.users.create_index([("skills", ASCENDING)])
+    await db.users.create_index([("bookmarked_event_ids", ASCENDING)])
 
     # refresh_tokens
     await db.refresh_tokens.create_index([("jti", ASCENDING)], unique=True)
@@ -68,24 +69,31 @@ async def init_indexes(db: AsyncIOMotorDatabase) -> None:
     # events
     await db.events.create_index([("location", GEOSPHERE)])
     await db.events.create_index([("status", ASCENDING), ("start_at", ASCENDING)])
+    await db.events.create_index([("status", ASCENDING), ("end_at", ASCENDING)])
+    await db.events.create_index([("start_at", ASCENDING), ("end_at", ASCENDING)])
     await db.events.create_index([("cause", ASCENDING)])
     await db.events.create_index([("coordinator_ids", ASCENDING)])
 
     # shifts
     await db.shifts.create_index([("event_id", ASCENDING), ("start_at", ASCENDING)])
+    await db.shifts.create_index([("event_id", ASCENDING), ("status", ASCENDING)])
     await db.shifts.create_index([("assigned_volunteer_ids", ASCENDING)])
 
     # applications
     await db.applications.create_index([("event_id", ASCENDING), ("volunteer_id", ASCENDING)], unique=True)
     await db.applications.create_index([("volunteer_id", ASCENDING), ("status", ASCENDING)])
 
-    # attendance & qr_scans
+    # attendance & qr_scans & used_qr_jtis
     await db.attendance.create_index([("event_id", ASCENDING), ("volunteer_id", ASCENDING)])
     await db.attendance.create_index([("volunteer_id", ASCENDING), ("approval_status", ASCENDING)])
     await db.attendance.create_index([("event_id", ASCENDING), ("check_in_at", DESCENDING)])
+    await db.attendance.create_index([("volunteer_id", ASCENDING), ("event_id", ASCENDING), ("check_in_at", ASCENDING)])
+    await db.attendance.create_index([("volunteer_id", ASCENDING), ("check_in_at", ASCENDING), ("check_out_at", ASCENDING)])
     await db.qr_scans.create_index([("scanned_at", DESCENDING)])
     await db.qr_scans.create_index([("target_user_id", ASCENDING), ("scanned_at", DESCENDING)])
     await db.qr_scans.create_index([("event_id", ASCENDING), ("scanned_at", DESCENDING)])
+    await db.used_qr_jtis.create_index([("jti_key", ASCENDING)], unique=True)
+    await db.used_qr_jtis.create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
 
     # notifications & push
     await db.notifications.create_index([("user_id", ASCENDING), ("read", ASCENDING), ("created_at", DESCENDING)])

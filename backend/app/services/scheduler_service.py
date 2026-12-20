@@ -1,10 +1,11 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Callable, Awaitable
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 
 from app.config import get_settings
+from app.services.attendance_service import calculate_capped_hours
 from app.services.audit_service import log_audit
 from app.services.notification_service import (
     create_notification,
@@ -12,6 +13,7 @@ from app.services.notification_service import (
     dispatch_sms,
     dispatch_web_push,
 )
+from app.services.time_service import ensure_utc, utcnow
 
 _scheduler: AsyncIOScheduler | None = None
 RETRY_BACKOFF_MINUTES = [5, 15, 45]
@@ -19,17 +21,114 @@ MAX_REMINDER_ATTEMPTS = 3
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return utcnow()
 
 
 def _ensure_aware(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return ensure_utc(dt)
+
+
+async def run_event_lifecycle_job(db: AsyncIOMotorDatabase) -> dict:
+    """Close ended events & shifts and auto-checkout open attendance rows at event end."""
+    now = _utcnow()
+
+    # a) Close non-cancelled/non-draft events with end_at <= now -> status = "completed"
+    ev_res = await db.events.update_many(
+        {"status": {"$nin": ["completed", "cancelled", "draft"]}, "end_at": {"$lte": now}},
+        {"$set": {"status": "completed", "updated_at": now}},
+    )
+
+    # b) Close all shifts belonging to completed/cancelled events OR with end_at <= now -> status = "closed"
+    closed_ev_docs = await db.events.find(
+        {"status": {"$in": ["completed", "cancelled"]}},
+        {"_id": 1},
+    ).to_list(length=5000)
+    closed_ev_ids = [d["_id"] for d in closed_ev_docs]
+
+    shift_filter: dict = {"status": {"$ne": "closed"}}
+    if closed_ev_ids:
+        shift_filter["$or"] = [{"end_at": {"$lte": now}}, {"event_id": {"$in": closed_ev_ids}}]
+    else:
+        shift_filter["end_at"] = {"$lte": now}
+    sh_res = await db.shifts.update_many(
+        shift_filter,
+        {"$set": {"status": "closed", "updated_at": now}},
+    )
+
+    # c) Auto-checkout open attendance rows where parent event has end_at <= now
+    auto_checked_out = 0
+    open_atts = await db.attendance.find({"check_out_at": None}).to_list(length=2000)
+    if open_atts:
+        ev_ids = list({a["event_id"] for a in open_atts if a.get("event_id")})
+        events = await db.events.find({"_id": {"$in": ev_ids}}).to_list(length=2000)
+        ev_map = {e["_id"]: e for e in events}
+        suffix = "(Auto checked out at event end; awaiting NGO review)"
+
+        for att in open_atts:
+            ev = ev_map.get(att.get("event_id"))
+            if not ev:
+                continue
+            ev_end = _ensure_aware(ev.get("end_at"))
+            ev_start = _ensure_aware(ev.get("start_at"))
+            if ev_end is None or ev_end > now:
+                continue
+
+            capped_hours = calculate_capped_hours(att.get("check_in_at"), ev_end, ev_start, ev_end)
+            existing_notes = (att.get("notes") or "").strip()
+            new_notes = f"{existing_notes} {suffix}".strip() if suffix not in existing_notes else existing_notes
+
+            updated_att = await db.attendance.find_one_and_update(
+                {"_id": att["_id"], "check_out_at": None},
+                {
+                    "$set": {
+                        "check_out_at": ev_end,
+                        "duration_hours": capped_hours,
+                        "checkout_method": "auto_checkout",
+                        "approval_status": "incomplete",
+                        "notes": new_notes,
+                        "updated_at": now,
+                    }
+                },
+                return_document=ReturnDocument.AFTER,
+            )
+            if not updated_att:
+                continue
+
+            auto_checked_out += 1
+            await log_audit(
+                db,
+                actor_id="system",
+                actor_role="system",
+                action="attendance_auto_checkout",
+                resource_type="attendance",
+                resource_id=str(att["_id"]),
+                details={
+                    "event_id": str(ev["_id"]),
+                    "volunteer_id": str(att.get("volunteer_id")),
+                    "duration_hours": capped_hours,
+                },
+                before_value={
+                    "check_out_at": None,
+                    "approval_status": att.get("approval_status", "pending"),
+                    "duration_hours": float(att.get("duration_hours", 0.0)),
+                },
+                after_value={
+                    "check_out_at": ev_end.isoformat(),
+                    "approval_status": "incomplete",
+                    "duration_hours": capped_hours,
+                    "checkout_method": "auto_checkout",
+                },
+            )
+
+    return {
+        "completed_events": ev_res.modified_count,
+        "closed_shifts": sh_res.modified_count,
+        "auto_checked_out": auto_checked_out,
+    }
 
 
 async def run_qr_maintenance_job(db: AsyncIOMotorDatabase) -> dict:
-    """Scheduled QR rotation (with grace window) and expired event auto-completion."""
+    """Scheduled QR rotation (with grace window) and event/shift/attendance lifecycle closure."""
     settings = get_settings()
     now = _utcnow()
     rotate_cutoff = now - timedelta(days=settings.QR_AUTO_ROTATE_DAYS)
@@ -81,11 +180,8 @@ async def run_qr_maintenance_job(db: AsyncIOMotorDatabase) -> dict:
                 details={"old_version": old_ver, "new_version": old_ver + 1, "grace_until": grace_until.isoformat()},
             )
 
-    ev_res = await db.events.update_many(
-        {"status": {"$in": ["open", "full"]}, "end_at": {"$lt": now - timedelta(minutes=30)}},
-        {"$set": {"status": "completed", "updated_at": now}},
-    )
-    return {"rotated_qrs": rotated_count, "completed_events": ev_res.modified_count}
+    lifecycle = await run_event_lifecycle_job(db)
+    return {"rotated_qrs": rotated_count, **lifecycle}
 
 
 async def run_shift_reminder_job(
@@ -259,7 +355,7 @@ def start_scheduler(db: AsyncIOMotorDatabase) -> AsyncIOScheduler:
     scheduler.add_job(
         run_qr_maintenance_job,
         "interval",
-        hours=1,
+        minutes=1,
         args=[db],
         id="qr_maintenance_job",
         replace_existing=True,

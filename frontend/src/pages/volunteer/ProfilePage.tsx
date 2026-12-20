@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, Eye, EyeOff, FileCheck2, KeyRound, ShieldAlert, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { apiFetch, ApiError, clearStoredTokens, fetchPrivateBlobUrl } from "../../api/client";
+import { BlinkitLocationPicker } from "../../components/map/LocationPickerMap";
 import { AnimatedCard, PageTransition } from "../../components/motion/MotionPrimitives";
 import { ConfirmDialog } from "../../components/shared/ConfirmDialog";
 import { StatusBadge } from "../../components/shared/StatusBadge";
@@ -9,7 +10,6 @@ import { clearOfflineQr } from "../../lib/offlineDb";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { ChipInput } from "../../components/ui/ChipInput";
-import { CityPincodeFields } from "../../components/ui/CityPincodeFields";
 import { FieldLabelWithCounter } from "../../components/ui/FieldMeta";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
@@ -20,24 +20,28 @@ import {
   SelectTrigger,
   SelectValue
 } from "../../components/ui/select";
+import { useToast } from "../../components/ui/ToastProvider";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatIndianNumber } from "../../lib/formatters";
 import {
+  DEFAULT_MAX_UPLOAD_BYTES,
   EMERGENCY_RELATIONS,
   LANGUAGE_OPTIONS,
   parseAndValidateTagList,
+  profileSchema,
+  sanitizeText,
   SUGGESTED_SKILLS,
   VALIDATION_LIMITS,
   validateAddress,
-  validateCity,
   validateEmergencyName,
   validateEmergencyRelation,
   validateFullName,
   validatePhone,
-  validatePincode,
-  validateProfileForm,
-  validateQrPin
-} from "../../lib/validation";
+  validateQrPin,
+  validateUploadFile,
+  zodToValidationResult
+} from "../../lib/schemas";
+import { formatStructuredAddressLine, type StructuredAddress } from "../../lib/locationSearch";
 
 const SKILL_SUGGESTIONS = SUGGESTED_SKILLS.map((s) => ({
   value: s,
@@ -58,12 +62,11 @@ const RADIUS_ITEMS = [
 
 export function ProfilePage() {
   const { user, refreshUser } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
 
   const fullNameId = useId();
   const phoneId = useId();
-  const cityId = useId();
-  const pincodeId = useId();
   const addressId = useId();
   const skillsId = useId();
   const langsId = useId();
@@ -79,6 +82,13 @@ export function ProfilePage() {
   const [phone, setPhone] = useState(user?.phone || "");
   const [city, setCity] = useState(user?.city || "");
   const [pincode, setPincode] = useState(user?.pincode || "");
+  const [houseBuilding, setHouseBuilding] = useState(user?.house_building || "");
+  const [street, setStreet] = useState(user?.street || "");
+  const [area, setArea] = useState(user?.area || "");
+  const [landmark, setLandmark] = useState(user?.landmark || "");
+  const [stateName, setStateName] = useState(user?.state || "");
+  const [lat, setLat] = useState<number>(typeof user?.lat === "number" ? user.lat : 28.6139);
+  const [lng, setLng] = useState<number>(typeof user?.lng === "number" ? user.lng : 77.209);
   const [address, setAddress] = useState(user?.address || "");
   const [skills, setSkills] = useState<string[]>(user?.skills || []);
   const [languages, setLanguages] = useState<string[]>(user?.languages || ["en"]);
@@ -108,10 +118,54 @@ export function ProfilePage() {
   const [err, setErr] = useState("");
 
   useEffect(() => {
+    if (!user) return;
+    setFullName(user.full_name || "");
+    setPhone(user.phone || "");
+    setCity(user.city || "");
+    setPincode(user.pincode || "");
+    setHouseBuilding(user.house_building || "");
+    setStreet(user.street || "");
+    setArea(user.area || "");
+    setLandmark(user.landmark || "");
+    setStateName(user.state || "");
+    if (typeof user.lat === "number") setLat(user.lat);
+    if (typeof user.lng === "number") setLng(user.lng);
+    setAddress(user.address || "");
+    setSkills(user.skills || []);
+    setLanguages(user.languages || ["en"]);
+    setAlertRadius(String(user.alert_radius_km || 25));
+    setNearbyAlerts(user.notification_prefs?.nearby_alerts ?? true);
+    setEmName(user.emergency_contact?.name || "");
+    setEmRel(user.emergency_contact?.relation || "");
+    setEmPhone(user.emergency_contact?.phone || "");
+  }, [user?.id]);
+
+  useEffect(() => {
     if (user?.has_avatar) {
       fetchPrivateBlobUrl(`/volunteers/${user.id}/avatar`).then(setAvatarPreview).catch(() => {});
     }
   }, [user?.id, user?.has_avatar]);
+
+  const profileCheck = zodToValidationResult(profileSchema, {
+    fullName,
+    phone,
+    city,
+    pincode,
+    address,
+    house_building: houseBuilding,
+    street,
+    area,
+    landmark,
+    state: stateName,
+    skills,
+    languages,
+    alertRadiusKm: Number(alertRadius),
+    emergencyName: emName,
+    emergencyRelation: emRel,
+    emergencyPhone: emPhone
+  });
+
+  const pinValidationError = pin ? validateQrPin(pin) : "QR PIN must be 6 to 12 numeric digits.";
 
   const setFieldError = (key: string, message: string | null) => {
     setFieldErrors((prev) => {
@@ -125,39 +179,69 @@ export function ProfilePage() {
     });
   };
 
+  const handleStructuredAddressChange = (addr: StructuredAddress) => {
+    setHouseBuilding(addr.house_building);
+    setStreet(addr.street);
+    setArea(addr.area);
+    setLandmark(addr.landmark);
+    setCity(addr.city);
+    setStateName(addr.state);
+    setPincode(addr.pincode);
+    setLat(addr.lat);
+    setLng(addr.lng);
+    const composed = formatStructuredAddressLine(addr);
+    if (composed) {
+      setAddress(composed);
+      if (fieldErrors.address) setFieldError("address", validateAddress(composed));
+    }
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.city;
+      delete next.pincode;
+      return next;
+    });
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg("");
     setErr("");
-    const check = validateProfileForm({
-      fullName,
-      phone,
-      city,
-      pincode,
-      address,
-      skills,
-      languages,
-      alertRadiusKm: Number(alertRadius),
-      emergencyName: emName,
-      emergencyRelation: emRel,
-      emergencyPhone: emPhone
-    });
-    setFieldErrors(check.errors);
-    if (!check.valid) {
-      setErr(check.firstError);
+    setFieldErrors(profileCheck.errors);
+    if (!profileCheck.valid) {
+      setErr(profileCheck.firstError);
+      toast({ message: profileCheck.firstError, tone: "error" });
       return;
     }
+
+    const resolvedAddress =
+      sanitizeText(address) ||
+      formatStructuredAddressLine({
+        house_building: houseBuilding,
+        street,
+        area,
+        landmark,
+        city,
+        state: stateName,
+        pincode
+      });
 
     setSavingProfile(true);
     try {
       await apiFetch("/volunteers/me", {
         method: "PUT",
         body: JSON.stringify({
-          full_name: fullName.trim(),
+          full_name: sanitizeText(fullName),
           phone: phone.trim(),
-          city: city.trim(),
+          city: sanitizeText(city),
           pincode: pincode.trim(),
-          address: address.trim(),
+          address: resolvedAddress,
+          house_building: sanitizeText(houseBuilding),
+          street: sanitizeText(street),
+          area: sanitizeText(area),
+          landmark: sanitizeText(landmark),
+          state: sanitizeText(stateName),
+          lat,
+          lng,
           skills,
           languages,
           alert_radius_km: Number(alertRadius),
@@ -168,33 +252,58 @@ export function ProfilePage() {
             nearby_alerts: nearbyAlerts
           },
           emergency_contact: {
-            name: emName.trim(),
-            relation: emRel.trim(),
+            name: sanitizeText(emName),
+            relation: sanitizeText(emRel),
             phone: emPhone.trim()
           }
         })
       });
       await refreshUser();
       setMsg("Profile saved successfully.");
+      toast({ message: "Profile and location saved.", tone: "success" });
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Update failed.");
+      const message = error instanceof ApiError ? error.message : "Update failed.";
+      setErr(message);
+      toast({ message, tone: "error" });
     } finally {
       setSavingProfile(false);
     }
   };
 
-  const handleUpload = async (endpoint: string, file: File | undefined) => {
+  const handleUpload = async (endpoint: string, file: File | undefined, kind: "avatar" | "document") => {
     if (!file) return;
     setMsg("");
     setErr("");
+    const fileErr =
+      kind === "avatar"
+        ? validateUploadFile(file, {
+            label: "Avatar image",
+            maxBytes: DEFAULT_MAX_UPLOAD_BYTES,
+            allowedTypes: ["image/jpeg", "image/png", "image/webp"],
+            allowedExtensions: [".jpg", ".jpeg", ".png", ".webp"]
+          })
+        : validateUploadFile(file, {
+            label: "ID document",
+            maxBytes: DEFAULT_MAX_UPLOAD_BYTES
+          });
+    if (fileErr) {
+      setErr(fileErr);
+      toast({ message: fileErr, tone: "error" });
+      return;
+    }
+
     const fd = new FormData();
     fd.append("file", file);
     try {
       await apiFetch(endpoint, { method: "POST", body: fd });
       await refreshUser();
-      setMsg("File uploaded securely to private storage.");
+      const okMsg = kind === "avatar" ? "Avatar updated." : "ID document uploaded securely to private storage.";
+      setMsg(okMsg);
+      toast({ message: okMsg, tone: "success" });
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Upload rejected.");
+      const message = error instanceof ApiError ? error.message : "Upload rejected.";
+      setErr(message);
+      toast({ message, tone: "error" });
     }
   };
 
@@ -205,7 +314,9 @@ export function ProfilePage() {
       setIdDocPreviewUrl(url);
       window.open(url, "_blank", "noopener");
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Could not open ID document.");
+      const message = error instanceof ApiError ? error.message : "Could not open ID document.";
+      setErr(message);
+      toast({ message, tone: "error" });
     }
   };
 
@@ -218,6 +329,7 @@ export function ProfilePage() {
     if (errText) {
       setPinError(errText);
       setErr(errText);
+      toast({ message: errText, tone: "error" });
       return;
     }
 
@@ -235,9 +347,13 @@ export function ProfilePage() {
       setCurrentPassword("");
       setCurrentPin("");
       await refreshUser();
-      setMsg("QR Login PIN updated (6–12 digits, Argon2id hashed).");
+      const okMsg = "QR Login PIN updated (6–12 digits, Argon2id hashed).";
+      setMsg(okMsg);
+      toast({ message: okMsg, tone: "success" });
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Could not update QR PIN.");
+      const message = error instanceof ApiError ? error.message : "Could not update QR PIN.";
+      setErr(message);
+      toast({ message, tone: "error" });
     } finally {
       setSavingPin(false);
     }
@@ -258,10 +374,13 @@ export function ProfilePage() {
       clearStoredTokens();
       await clearOfflineQr().catch(() => {});
       setDeleteDialogOpen(false);
+      toast({ message: "Your account has been permanently deleted.", tone: "info" });
       navigate("/");
       window.location.reload();
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Could not delete your account.");
+      const message = error instanceof ApiError ? error.message : "Could not delete your account.";
+      setErr(message);
+      toast({ message, tone: "error" });
       setDeleteDialogOpen(false);
     } finally {
       setDeletingAccount(false);
@@ -314,7 +433,10 @@ export function ProfilePage() {
                 type="file"
                 accept=".jpg,.jpeg,.png,.webp"
                 className="sr-only"
-                onChange={(e) => handleUpload("/volunteers/me/avatar", e.target.files?.[0])}
+                onChange={(e) => {
+                  handleUpload("/volunteers/me/avatar", e.target.files?.[0], "avatar");
+                  e.target.value = "";
+                }}
               />
             </label>
           </div>
@@ -365,8 +487,9 @@ export function ProfilePage() {
                     error={Boolean(fieldErrors.fullName)}
                     value={fullName}
                     onChange={(e) => {
-                      setFullName(e.target.value);
-                      if (fieldErrors.fullName) setFieldError("fullName", validateFullName(e.target.value));
+                      const val = e.target.value;
+                      setFullName(val);
+                      setFieldError("fullName", validateFullName(val));
                     }}
                     onBlur={() => setFieldError("fullName", validateFullName(fullName))}
                   />
@@ -400,30 +523,58 @@ export function ProfilePage() {
                 </div>
 
                 <div className="min-w-0 sm:col-span-2">
-                  <CityPincodeFields
-                    cityId={cityId}
-                    pincodeId={pincodeId}
-                    city={city}
-                    pincode={pincode}
-                    cityError={fieldErrors.city}
-                    pincodeError={fieldErrors.pincode}
-                    onCityChange={(val) => {
-                      setCity(val);
-                      if (fieldErrors.city) setFieldError("city", validateCity(val));
-                    }}
-                    onPincodeChange={(val) => {
-                      setPincode(val);
-                      if (fieldErrors.pincode) setFieldError("pincode", validatePincode(val));
-                    }}
-                    onCityBlur={() => setFieldError("city", validateCity(city))}
-                    onPincodeBlur={() => setFieldError("pincode", validatePincode(pincode))}
-                  />
+                  <div className="glass-card p-4">
+                    <BlinkitLocationPicker
+                      lat={lat}
+                      lng={lng}
+                      onChange={(nextLat, nextLng) => {
+                        setLat(nextLat);
+                        setLng(nextLng);
+                      }}
+                      address={{
+                        house_building: houseBuilding,
+                        street,
+                        area,
+                        city,
+                        state: stateName,
+                        pincode,
+                        landmark,
+                        lat,
+                        lng,
+                        displayLabel: formatStructuredAddressLine({
+                          house_building: houseBuilding,
+                          street,
+                          area,
+                          city,
+                          state: stateName,
+                          pincode
+                        })
+                      }}
+                      onAddressChange={handleStructuredAddressChange}
+                      showStructuredFields={true}
+                      label="Pin Your Home / Base Location (Drag Map or Search India)"
+                    />
+                    {(fieldErrors.city || fieldErrors.pincode) && (
+                      <div className="mt-2 space-y-1">
+                        {fieldErrors.city && (
+                          <p className="text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                            {fieldErrors.city}
+                          </p>
+                        )}
+                        {fieldErrors.pincode && (
+                          <p className="text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
+                            {fieldErrors.pincode}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="min-w-0 sm:col-span-2">
                   <FieldLabelWithCounter
                     htmlFor={addressId}
-                    label="Street Address"
+                    label="Full Street Address Summary"
                     current={address.trim().length}
                     max={VALIDATION_LIMITS.addressMax}
                   />
@@ -438,6 +589,7 @@ export function ProfilePage() {
                       if (fieldErrors.address) setFieldError("address", validateAddress(e.target.value));
                     }}
                     onBlur={() => setFieldError("address", validateAddress(address))}
+                    placeholder="Auto-filled from map pin or enter house/street/locality"
                   />
                   {fieldErrors.address && (
                     <p className="mt-1 text-[11px] font-medium text-destructive [overflow-wrap:anywhere]">
@@ -614,7 +766,7 @@ export function ProfilePage() {
                 </div>
               </div>
 
-              <Button type="submit" loading={savingProfile}>
+              <Button type="submit" loading={savingProfile} disabled={!profileCheck.valid}>
                 Save Profile
               </Button>
             </form>
@@ -643,7 +795,10 @@ export function ProfilePage() {
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png,.webp"
                       className="sr-only"
-                      onChange={(e) => handleUpload("/volunteers/me/id-document", e.target.files?.[0])}
+                      onChange={(e) => {
+                        handleUpload("/volunteers/me/id-document", e.target.files?.[0], "document");
+                        e.target.value = "";
+                      }}
                     />
                   </label>
                   {user?.has_id_document && (
@@ -708,21 +863,27 @@ export function ProfilePage() {
                   </div>
 
                   <div>
-                    <Label htmlFor={newPinId} requiredMark>
-                      New 6–12 Digit Numeric PIN
-                    </Label>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <Label htmlFor={newPinId} requiredMark className="mb-0">
+                        New 6–12 Digit Numeric PIN
+                      </Label>
+                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {pin.length}/{VALIDATION_LIMITS.pinMax}
+                      </span>
+                    </div>
                     <div className="relative">
                       <Input
                         id={newPinId}
                         type={showNewPin ? "text" : "password"}
                         inputMode="numeric"
                         autoComplete="off"
+                        maxLength={VALIDATION_LIMITS.pinMax}
                         required
                         error={Boolean(pinError)}
                         value={pin}
                         onChange={(e) => {
                           setPin(e.target.value);
-                          setPinError("");
+                          setPinError(e.target.value ? validateQrPin(e.target.value) || "" : "");
                         }}
                         placeholder="Enter 6–12 digit PIN"
                         className="pr-11 text-xs"
@@ -739,7 +900,7 @@ export function ProfilePage() {
                     {pinError && <p className="mt-1 text-[11px] text-destructive">{pinError}</p>}
                   </div>
 
-                  <Button type="submit" loading={savingPin}>
+                  <Button type="submit" loading={savingPin} disabled={Boolean(pinValidationError)}>
                     Save QR PIN
                   </Button>
                 </form>

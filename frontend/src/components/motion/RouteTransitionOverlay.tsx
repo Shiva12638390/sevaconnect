@@ -1,118 +1,160 @@
-import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
-import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type Location, useLocation } from "react-router-dom";
 import { usePrefersReducedMotion } from "../landing/usePrefersReducedMotion";
+import { ShutterTransition } from "./ShutterTransition";
 
-gsap.registerPlugin(useGSAP);
-
-function resolveRouteLabel(pathname: string): string {
-  if (pathname === "/" || pathname === "/welcome") return "SevaConnect";
-  if (pathname === "/nearby") return "Nearby Map";
-  if (pathname.startsWith("/events/")) return "Event Details";
-  if (pathname === "/events") return "Initiatives";
-  if (pathname === "/login") return "Sign In";
-  if (pathname === "/register") return "Apply Now";
-  if (pathname === "/reset-password") return "Reset Password";
-  if (pathname === "/dashboard") return "Volunteer Hub";
-  if (pathname === "/coordinator" || pathname.startsWith("/coordinator/")) return "Coordinator";
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) return "Admin Console";
-  if (pathname === "/my-qr") return "Digital QR ID";
-  if (pathname === "/scanner") return "QR Scanner";
-  if (pathname === "/attendance") return "Attendance";
-  if (pathname === "/reports") return "Reports";
-  if (pathname === "/communications") return "Communications";
-  if (pathname === "/badges") return "Impact Badges";
-  if (pathname === "/analytics") return "Analytics";
-  if (pathname === "/shifts") return "My Shifts";
-  if (pathname === "/profile") return "Profile";
-  return "SevaConnect";
+export interface RouteTransitionContextValue {
+  displayLocation: Location;
+  isTransitioning: boolean;
+  hasNavigated: boolean;
+  triggerKey: number;
+  notifyCovered: () => void;
+  notifyComplete: () => void;
 }
 
-export function RouteTransitionOverlay() {
+const RouteTransitionContext = createContext<RouteTransitionContextValue | null>(null);
+
+export function useRouteTransition(): RouteTransitionContextValue | null {
+  return useContext(RouteTransitionContext);
+}
+
+export function useDisplayLocation(): Location {
+  const routerLocation = useLocation();
+  const ctx = useContext(RouteTransitionContext);
+  return ctx?.displayLocation ?? routerLocation;
+}
+
+export function RouteTransitionProvider({
+  children,
+  onRouteStart
+}: {
+  children: React.ReactNode;
+  onRouteStart?: (pathname: string) => void;
+}) {
   const location = useLocation();
   const reducedMotion = usePrefersReducedMotion();
 
-  const isFirstRender = useRef(true);
-  const veilRef = useRef<HTMLDivElement | null>(null);
-  const lineRef = useRef<HTMLDivElement | null>(null);
-  const wordRef = useRef<HTMLDivElement | null>(null);
-  const [transitionState, setTransitionState] = useState<{ active: boolean; label: string }>({
-    active: false,
-    label: ""
-  });
+  const [displayLocation, setDisplayLocation] = useState<Location>(location);
+  const [triggerKey, setTriggerKey] = useState(0);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [hasNavigated, setHasNavigated] = useState(false);
+
+  const pendingLocationRef = useRef<Location>(location);
+  const lastStartedTargetRef = useRef<string>(location.pathname);
+  const onRouteStartRef = useRef(onRouteStart);
 
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
+    onRouteStartRef.current = onRouteStart;
+  }, [onRouteStart]);
+
+  useEffect(() => {
+    if (location.pathname === displayLocation.pathname) {
+      lastStartedTargetRef.current = location.pathname;
+      pendingLocationRef.current = location;
+      if (
+        location.search !== displayLocation.search ||
+        location.hash !== displayLocation.hash ||
+        location.key !== displayLocation.key
+      ) {
+        setDisplayLocation(location);
+      }
       return;
     }
-    if (reducedMotion) return;
 
-    setTransitionState({
-      active: true,
-      label: resolveRouteLabel(location.pathname)
-    });
-  }, [location.pathname, reducedMotion]);
+    onRouteStartRef.current?.(location.pathname);
 
-  useGSAP(
-    () => {
-      if (!transitionState.active || reducedMotion || !veilRef.current || !lineRef.current) return;
+    if (reducedMotion) {
+      setHasNavigated(true);
+      lastStartedTargetRef.current = location.pathname;
+      pendingLocationRef.current = location;
+      setDisplayLocation(location);
+      setIsTransitioning(false);
+      if (!location.hash && typeof window !== "undefined") {
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      }
+      return;
+    }
 
-      const tl = gsap.timeline({
-        onComplete: () => setTransitionState((s) => ({ ...s, active: false }))
-      });
+    pendingLocationRef.current = location;
+    if (lastStartedTargetRef.current === location.pathname && isTransitioning) {
+      return;
+    }
 
-      tl.set(veilRef.current, { yPercent: 0, opacity: 1 })
-        .fromTo(
-          wordRef.current,
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.24, ease: "power3.out" },
-          0
-        )
-        .fromTo(
-          lineRef.current,
-          { scaleX: 0 },
-          { scaleX: 1, duration: 0.36, ease: "power2.inOut" },
-          0.04
-        )
-        .to(
-          veilRef.current,
-          { yPercent: -100, duration: 0.34, ease: "power3.inOut" },
-          0.42
-        );
+    lastStartedTargetRef.current = location.pathname;
+    setHasNavigated(true);
+    setIsTransitioning(true);
+    setTriggerKey((k) => k + 1);
+  }, [location, displayLocation, reducedMotion, isTransitioning]);
 
-      return () => {
-        tl.kill();
-      };
-    },
-    { dependencies: [transitionState.active, transitionState.label, reducedMotion] }
+  const notifyCovered = useCallback(() => {
+    const target = pendingLocationRef.current;
+    if (!target.hash && typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    }
+    setDisplayLocation(target);
+  }, []);
+
+  const notifyComplete = useCallback(() => {
+    setIsTransitioning(false);
+  }, []);
+
+  const value = useMemo<RouteTransitionContextValue>(
+    () => ({
+      displayLocation,
+      isTransitioning,
+      hasNavigated,
+      triggerKey,
+      notifyCovered,
+      notifyComplete
+    }),
+    [displayLocation, isTransitioning, hasNavigated, triggerKey, notifyCovered, notifyComplete]
   );
 
-  if (!transitionState.active || reducedMotion) return null;
+  return (
+    <RouteTransitionContext.Provider value={value}>
+      {children}
+    </RouteTransitionContext.Provider>
+  );
+}
+
+function StandaloneRouteTransitionOverlay() {
+  const location = useLocation();
+  const reducedMotion = usePrefersReducedMotion();
+  const prevPathRef = useRef<string>(location.pathname);
+  const [triggerKey, setTriggerKey] = useState(0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      prevPathRef.current = location.pathname;
+      return;
+    }
+    if (prevPathRef.current === location.pathname) return;
+    prevPathRef.current = location.pathname;
+    setTriggerKey((k) => k + 1);
+  }, [location.pathname, reducedMotion]);
 
   return (
-    <div
-      ref={veilRef}
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#061316] px-6 text-white"
-    >
-      <div className="mb-3 font-mono text-xs uppercase tracking-[0.26em] text-teal-400">
-        SevaConnect
-      </div>
-      <div
-        ref={wordRef}
-        className="text-center text-4xl font-extrabold tracking-tight sm:text-6xl md:text-7xl"
-      >
-        {transitionState.label}
-      </div>
-      <div className="mt-6 h-1 w-64 max-w-full overflow-hidden rounded-full bg-white/15 sm:w-96">
-        <div
-          ref={lineRef}
-          className="h-full origin-left bg-gradient-to-r from-teal-400 via-teal-300 to-ember-500"
-          style={{ transform: "scaleX(0)" }}
-        />
-      </div>
-    </div>
+    <ShutterTransition
+      variant="overlay"
+      mode="cycle"
+      triggerKey={triggerKey}
+    />
+  );
+}
+
+export function RouteTransitionOverlay() {
+  const ctx = useRouteTransition();
+  if (!ctx) {
+    return <StandaloneRouteTransitionOverlay />;
+  }
+
+  return (
+    <ShutterTransition
+      variant="overlay"
+      mode="cycle"
+      triggerKey={ctx.triggerKey}
+      onCovered={ctx.notifyCovered}
+      onComplete={ctx.notifyComplete}
+    />
   );
 }

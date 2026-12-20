@@ -7,8 +7,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', "system-ui", "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
-        serif: ['"Fraunces"', "Georgia", "serif"],
+        sans: ['"Bricolage Grotesque"', "system-ui", "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
+        display: ['"Bricolage Grotesque"', "system-ui", "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
+        pressure: ['"SevaPressureFlex"', '"Bricolage Grotesque"', "system-ui", "sans-serif"],
+        serif: ['"Newsreader"', "Georgia", "serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
       },
       colors: {

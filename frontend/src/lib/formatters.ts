@@ -99,3 +99,60 @@ export function pluralize(count: number, singular: string, plural = `${singular}
 export function formatCountLabel(count: number, singular: string, plural = `${singular}s`): string {
   return `${formatIndianNumber(count)} ${pluralize(count, singular, plural)}`;
 }
+
+/**
+ * Formats a timestamp as a clear relative phrase paired with Asia/Kolkata (IST) date-time.
+ */
+export function formatRelativeIst(
+  value: string | number | Date | null | undefined,
+  nowInput: string | number | Date = Date.now(),
+  timeZone: string = INDIA_TIMEZONE
+): string {
+  const date = parseValidDate(value);
+  if (!date) return "—";
+  const now = parseValidDate(nowInput) ?? new Date();
+  const diffMs = date.getTime() - now.getTime();
+  const isFuture = diffMs > 0;
+  const absSec = Math.round(Math.abs(diffMs) / 1000);
+
+  let relative: string;
+  if (absSec < 45) {
+    relative = "just now";
+  } else if (absSec < 3600) {
+    const mins = Math.max(1, Math.round(absSec / 60));
+    relative = isFuture ? `in ${mins} min` : `${mins} min ago`;
+  } else if (absSec < 86400) {
+    const hrs = Math.max(1, Math.round(absSec / 3600));
+    const unit = hrs === 1 ? "hr" : "hrs";
+    relative = isFuture ? `in ${hrs} ${unit}` : `${hrs} ${unit} ago`;
+  } else if (absSec < 86400 * 30) {
+    const days = Math.max(1, Math.round(absSec / 86400));
+    const unit = days === 1 ? "day" : "days";
+    relative = isFuture ? `in ${days} ${unit}` : `${days} ${unit} ago`;
+  } else {
+    const months = Math.max(1, Math.round(absSec / (86400 * 30)));
+    const unit = months === 1 ? "month" : "months";
+    relative = isFuture ? `in ${months} ${unit}` : `${months} ${unit} ago`;
+  }
+
+  return `${relative} · ${formatIndianDateTime(date, timeZone)} IST`;
+}
+
+/**
+ * Formats an estimated urban travel ETA from a distance in kilometres.
+ */
+export function formatEstimatedEta(km: number | null | undefined, speedKmh = 24): string {
+  if (km === null || km === undefined || !Number.isFinite(km) || km < 0) return "—";
+  const safeSpeed = Number.isFinite(speedKmh) && speedKmh > 0 ? speedKmh : 24;
+  const effectiveSpeed = km < 0.8 ? 5 : safeSpeed;
+  const minutes = Math.max(1, Math.round((km / effectiveSpeed) * 60));
+  if (minutes < 60) {
+    return `~${minutes} min`;
+  }
+  const hrs = Math.floor(minutes / 60);
+  const remMins = minutes % 60;
+  if (remMins === 0) {
+    return `~${hrs} ${hrs === 1 ? "hr" : "hrs"}`;
+  }
+  return `~${hrs} ${hrs === 1 ? "hr" : "hrs"} ${remMins} min`;
+}

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildInitialSearchLocation,
+  clearLocationSearchCache,
   computeRadiusCircleBounds,
   DEFAULT_SEARCH_LOCATION,
+  formatStructuredAddressLine,
   geocodeCity,
   geocodePincode,
   geoJsonPointToLatLng,
@@ -12,6 +14,8 @@ import {
   resolveManualLocation,
   resolvePincodeCitySync,
   reverseGeocodeCoords,
+  reverseGeocodeStructured,
+  searchIndiaLocationsAutocomplete,
   verifyAndSuggestCity,
   type FetchLike
 } from "../src/lib/locationSearch.ts";
@@ -145,4 +149,127 @@ test("coordinate order conversion between GeoJSON [lng, lat] and Leaflet [lat, l
   assert.equal(verifyAndSuggestCity("Banglore")?.suggestedCity, "Bengaluru");
   assert.equal(verifyAndSuggestCity("Mumbai", "560001")?.suggestedCity, "Bengaluru");
   assert.equal(verifyAndSuggestCity("Bengaluru", "560001"), null);
+});
+
+test("India autocomplete parses Photon, falls back to Nominatim, filters non-India, and caches", async () => {
+  clearLocationSearchCache();
+
+  let fetchCalls = 0;
+  const photonMock: FetchLike = async (url) => {
+    fetchCalls += 1;
+    const str = String(url);
+    assert.match(str, /photon\.komoot\.io/);
+    assert.match(str, /bbox=68\.1/);
+    return {
+      ok: true,
+      json: async () => ({
+        features: [
+          {
+            geometry: { coordinates: [77.6271, 12.9279] },
+            properties: {
+              countrycode: "IN",
+              name: "Forum Mall",
+              street: "Hosur Road",
+              suburb: "Koramangala",
+              city: "Bengaluru",
+              state: "Karnataka",
+              postcode: "560034"
+            }
+          },
+          {
+            geometry: { coordinates: [-0.1276, 51.5072] },
+            properties: {
+              countrycode: "GB",
+              city: "London"
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  const results = await searchIndiaLocationsAutocomplete("Koramangala", photonMock);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].city, "Bengaluru");
+  assert.equal(results[0].area, "Koramangala");
+  assert.equal(results[0].state, "Karnataka");
+  assert.equal(results[0].pincode, "560034");
+  assert.equal(results[0].landmark, "Forum Mall");
+
+  // Second call hits in-memory cache without invoking fetcher
+  const cachedResults = await searchIndiaLocationsAutocomplete("koramangala", photonMock);
+  assert.equal(cachedResults.length, 1);
+  assert.equal(fetchCalls, 1);
+
+  // Photon error falls back to Nominatim (countrycodes=in)
+  clearLocationSearchCache();
+  const fallbackFetcher: FetchLike = async (url) => {
+    const str = String(url);
+    if (str.includes("photon.komoot.io")) {
+      throw new Error("Photon down");
+    }
+    assert.match(str, /countrycodes=in/);
+    return {
+      ok: true,
+      json: async () => [
+        {
+          lat: "28.6304",
+          lon: "77.2177",
+          address: {
+            road: "Janpath",
+            suburb: "Connaught Place",
+            city: "New Delhi",
+            state: "Delhi",
+            postcode: "110001",
+            country_code: "in"
+          }
+        }
+      ]
+    };
+  };
+  const nomResults = await searchIndiaLocationsAutocomplete("Connaught", fallbackFetcher);
+  assert.equal(nomResults.length, 1);
+  assert.equal(nomResults[0].city, "New Delhi");
+  assert.equal(nomResults[0].street, "Janpath");
+});
+
+test("reverseGeocodeStructured parses house/street/area/city/state/pincode and falls back offline", async () => {
+  clearLocationSearchCache();
+
+  const mockRev: FetchLike = async () => ({
+    ok: true,
+    json: async () => ({
+      lat: "12.9716",
+      lon: "77.5946",
+      address: {
+        house_number: "42",
+        building: "Seva Bhavan",
+        road: "MG Road",
+        suburb: "Ashok Nagar",
+        city: "Bengaluru",
+        state: "Karnataka",
+        postcode: "560001",
+        amenity: "Cubbon Park"
+      }
+    })
+  });
+
+  const structured = await reverseGeocodeStructured(12.9716, 77.5946, mockRev);
+  assert.equal(structured.house_building, "42 Seva Bhavan");
+  assert.equal(structured.street, "MG Road");
+  assert.equal(structured.area, "Ashok Nagar");
+  assert.equal(structured.city, "Bengaluru");
+  assert.equal(structured.state, "Karnataka");
+  assert.equal(structured.pincode, "560001");
+  assert.equal(structured.landmark, "Cubbon Park");
+  assert.match(formatStructuredAddressLine(structured), /42 Seva Bhavan, MG Road, Ashok Nagar/);
+
+  clearLocationSearchCache();
+  const offlineMock: FetchLike = async () => {
+    throw new Error("Offline");
+  };
+  const offlineStructured = await reverseGeocodeStructured(12.9279, 77.6271, offlineMock);
+  assert.equal(offlineStructured.city, "Bengaluru");
+  assert.equal(offlineStructured.area, "Koramangala");
+  assert.equal(offlineStructured.pincode, "560034");
 });

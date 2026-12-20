@@ -24,16 +24,19 @@ import { Label } from "../../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Textarea } from "../../components/ui/textarea";
+import { useToast } from "../../components/ui/ToastProvider";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatIndianDateTime, formatIndianNumber } from "../../lib/formatters";
+import { formatIndianDateTime, formatIndianNumber, formatRelativeIst } from "../../lib/formatters";
 import {
+  announcementSchema,
+  bulkCommunicationSchema,
+  emergencyCalloutSchema,
+  sanitizeText,
   SUGGESTED_SKILLS,
   VALIDATION_LIMITS,
-  validateAnnouncementForm,
-  validateBulkCommunicationForm,
   validateCity,
-  validateEmergencyCalloutForm
-} from "../../lib/validation";
+  zodToValidationResult
+} from "../../lib/schemas";
 import { EventItem } from "../../types";
 
 const SKILL_SUGGESTIONS = SUGGESTED_SKILLS.map((s) => ({
@@ -103,6 +106,7 @@ const CHANNEL_LABELS: Record<"in_app" | "email" | "sms", string> = {
 export function CommunicationsPage() {
   const { user } = useAuth();
   const { t } = useTranslation();
+  const { toast } = useToast();
   const isAdmin = user?.role === "admin";
   const isStaff = user?.role === "admin" || user?.role === "coordinator";
   const reducedMotion = useReducedMotion();
@@ -164,7 +168,9 @@ export function CommunicationsPage() {
         setAnnEventId((prev) => prev || evRes.items[0]?.id || "");
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load communications.");
+      const msg = err instanceof ApiError ? err.message : "Failed to load communications.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setLoading(false);
     }
@@ -182,20 +188,35 @@ export function CommunicationsPage() {
     [events]
   );
 
+  const effectiveAnnScope = isAdmin ? annScope : "event";
+  const annCheck = zodToValidationResult(announcementSchema, {
+    title: annTitle,
+    body: annBody,
+    scope: effectiveAnnScope,
+    eventId: annEventId
+  });
+  const bulkCheck = zodToValidationResult(bulkCommunicationSchema, {
+    subject: bulkSubject,
+    body: bulkBody,
+    channels: bulkChannels
+  });
+  const emCheck = zodToValidationResult(emergencyCalloutSchema, {
+    title: emTitle,
+    message: emMessage,
+    urgency: emUrgency,
+    city: emCity,
+    radiusKm: Number(emRadius),
+    requiredSkills: emSkills
+  });
+
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setNotice("");
-    const effectiveScope = isAdmin ? annScope : "event";
-    const check = validateAnnouncementForm({
-      title: annTitle,
-      body: annBody,
-      scope: effectiveScope,
-      eventId: annEventId
-    });
-    setAnnErrors(check.errors);
-    if (!check.valid) {
-      setError(check.firstError);
+    setAnnErrors(annCheck.errors);
+    if (!annCheck.valid) {
+      setError(annCheck.firstError);
+      toast({ message: annCheck.firstError, tone: "error" });
       return;
     }
 
@@ -204,10 +225,10 @@ export function CommunicationsPage() {
       await apiFetch("/announcements", {
         method: "POST",
         body: JSON.stringify({
-          title: annTitle.trim(),
-          body: annBody.trim(),
-          scope: effectiveScope,
-          event_id: effectiveScope === "event" ? annEventId.trim() : null,
+          title: sanitizeText(annTitle),
+          body: sanitizeText(annBody),
+          scope: effectiveAnnScope,
+          event_id: effectiveAnnScope === "event" ? annEventId.trim() : null,
           target_role: annTargetRole,
           pinned: annPinned
         })
@@ -217,9 +238,12 @@ export function CommunicationsPage() {
       setAnnPinned(false);
       setAnnErrors({});
       setNotice("Announcement published.");
+      toast({ message: "Announcement published.", tone: "success" });
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to publish announcement.");
+      const msg = err instanceof ApiError ? err.message : "Failed to publish announcement.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setSubmittingAnn(false);
     }
@@ -229,14 +253,10 @@ export function CommunicationsPage() {
     e.preventDefault();
     setError("");
     setNotice("");
-    const check = validateBulkCommunicationForm({
-      subject: bulkSubject,
-      body: bulkBody,
-      channels: bulkChannels
-    });
-    setBulkErrors(check.errors);
-    if (!check.valid) {
-      setError(check.firstError);
+    setBulkErrors(bulkCheck.errors);
+    if (!bulkCheck.valid) {
+      setError(bulkCheck.firstError);
+      toast({ message: bulkCheck.firstError, tone: "error" });
       return;
     }
 
@@ -247,24 +267,26 @@ export function CommunicationsPage() {
         {
           method: "POST",
           body: JSON.stringify({
-            subject: bulkSubject.trim(),
-            body: bulkBody.trim(),
+            subject: sanitizeText(bulkSubject),
+            body: sanitizeText(bulkBody),
             role: bulkRole === "any" ? null : bulkRole,
             status_filter: bulkStatus === "any" ? null : bulkStatus,
-            city: bulkCity.trim() || null,
-            skill: bulkSkill.trim() || null,
+            city: sanitizeText(bulkCity) || null,
+            skill: sanitizeText(bulkSkill) || null,
             channels: bulkChannels
           })
         }
       );
-      setNotice(
-        `Bulk dispatch finished: ${counts.recipients} matched (${counts.email} email, ${counts.sms} SMS, ${counts.in_app} in-app).`
-      );
+      const summary = `Bulk dispatch finished: ${counts.recipients} matched (${counts.email} email, ${counts.sms} SMS, ${counts.in_app} in-app).`;
+      setNotice(summary);
+      toast({ message: summary, tone: "success" });
       setBulkSubject("");
       setBulkBody("");
       setBulkErrors({});
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Bulk send failed.");
+      const msg = err instanceof ApiError ? err.message : "Bulk send failed.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setSubmittingBulk(false);
     }
@@ -274,17 +296,10 @@ export function CommunicationsPage() {
     e.preventDefault();
     setError("");
     setNotice("");
-    const check = validateEmergencyCalloutForm({
-      title: emTitle,
-      message: emMessage,
-      urgency: emUrgency,
-      city: emCity,
-      radiusKm: Number(emRadius),
-      requiredSkills: emSkills
-    });
-    setEmErrors(check.errors);
-    if (!check.valid) {
-      setError(check.firstError);
+    setEmErrors(emCheck.errors);
+    if (!emCheck.valid) {
+      setError(emCheck.firstError);
+      toast({ message: emCheck.firstError, tone: "error" });
       return;
     }
 
@@ -293,10 +308,10 @@ export function CommunicationsPage() {
       const created = await apiFetch<{ notified_count: number }>("/communications/emergency-callout", {
         method: "POST",
         body: JSON.stringify({
-          title: emTitle.trim(),
-          message: emMessage.trim(),
+          title: sanitizeText(emTitle),
+          message: sanitizeText(emMessage),
           urgency: emUrgency,
-          city: emCity.trim(),
+          city: sanitizeText(emCity),
           radius_km: Number(emRadius),
           required_skills: emSkills
         })
@@ -304,10 +319,14 @@ export function CommunicationsPage() {
       setEmTitle("");
       setEmMessage("");
       setEmErrors({});
-      setNotice(`Emergency call-out broadcast sent to ${created.notified_count} nearby matching volunteer(s).`);
+      const okMsg = `Emergency call-out broadcast sent to ${created.notified_count} nearby matching volunteer(s).`;
+      setNotice(okMsg);
+      toast({ message: okMsg, tone: "success" });
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to broadcast emergency call-out.");
+      const msg = err instanceof ApiError ? err.message : "Failed to broadcast emergency call-out.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setSubmittingEmergency(false);
     }
@@ -322,9 +341,12 @@ export function CommunicationsPage() {
         method: "POST"
       });
       setNotice(res.message);
+      toast({ message: res.message, tone: "success" });
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to record response.");
+      const msg = err instanceof ApiError ? err.message : "Failed to record response.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setRespondingId(null);
     }
@@ -512,7 +534,10 @@ export function CommunicationsPage() {
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                               <Megaphone className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                              <h3 className="break-words text-sm font-bold text-slate-900 dark:text-slate-100">
+                              <h3
+                                title={a.title}
+                                className="min-w-0 truncate text-sm font-bold text-slate-900 dark:text-slate-100"
+                              >
                                 {a.title}
                               </h3>
                               {a.pinned && (
@@ -537,7 +562,7 @@ export function CommunicationsPage() {
 
                           <div className="pt-1 text-xs text-slate-500 dark:text-slate-400">
                             Posted by <span className="font-medium text-slate-700 dark:text-slate-200">{a.author_name}</span> ·{" "}
-                            {formatIndianDateTime(a.created_at)}
+                            {formatRelativeIst(a.created_at)}
                           </div>
                         </CardContent>
                       </Card>
@@ -574,10 +599,10 @@ export function CommunicationsPage() {
                             setAnnErrors((p) => ({
                               ...p,
                               title:
-                                validateAnnouncementForm({
+                                zodToValidationResult(announcementSchema, {
                                   title: e.target.value,
                                   body: annBody,
-                                  scope: isAdmin ? annScope : "event",
+                                  scope: effectiveAnnScope,
                                   eventId: annEventId
                                 }).errors.title || ""
                             }));
@@ -587,10 +612,10 @@ export function CommunicationsPage() {
                           setAnnErrors((p) => ({
                             ...p,
                             title:
-                              validateAnnouncementForm({
+                              zodToValidationResult(announcementSchema, {
                                 title: annTitle,
                                 body: annBody,
-                                scope: isAdmin ? annScope : "event",
+                                scope: effectiveAnnScope,
                                 eventId: annEventId
                               }).errors.title || ""
                           }))
@@ -622,10 +647,10 @@ export function CommunicationsPage() {
                             setAnnErrors((p) => ({
                               ...p,
                               body:
-                                validateAnnouncementForm({
+                                zodToValidationResult(announcementSchema, {
                                   title: annTitle,
                                   body: e.target.value,
-                                  scope: isAdmin ? annScope : "event",
+                                  scope: effectiveAnnScope,
                                   eventId: annEventId
                                 }).errors.body || ""
                             }));
@@ -635,10 +660,10 @@ export function CommunicationsPage() {
                           setAnnErrors((p) => ({
                             ...p,
                             body:
-                              validateAnnouncementForm({
+                              zodToValidationResult(announcementSchema, {
                                 title: annTitle,
                                 body: annBody,
-                                scope: isAdmin ? annScope : "event",
+                                scope: effectiveAnnScope,
                                 eventId: annEventId
                               }).errors.body || ""
                           }))
@@ -739,7 +764,7 @@ export function CommunicationsPage() {
                       type="submit"
                       className="w-full"
                       loading={submittingAnn}
-                      disabled={(annScope === "event" || !isAdmin) && events.length === 0}
+                      disabled={!annCheck.valid || ((annScope === "event" || !isAdmin) && events.length === 0)}
                     >
                       Publish Announcement
                     </Button>
@@ -774,7 +799,10 @@ export function CommunicationsPage() {
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex min-w-0 flex-1 items-center gap-2">
                               <Radio className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                              <h3 className="break-words text-sm font-bold text-slate-900 dark:text-slate-100">
+                              <h3
+                                title={c.title}
+                                className="min-w-0 truncate text-sm font-bold text-slate-900 dark:text-slate-100"
+                              >
                                 {c.title}
                               </h3>
                             </div>
@@ -858,12 +886,27 @@ export function CommunicationsPage() {
                         value={emTitle}
                         maxLength={VALIDATION_LIMITS.calloutTitleMax}
                         error={Boolean(emErrors.title)}
-                        onChange={(e) => setEmTitle(e.target.value)}
+                        onChange={(e) => {
+                          setEmTitle(e.target.value);
+                          if (emErrors.title) {
+                            setEmErrors((p) => ({
+                              ...p,
+                              title:
+                                zodToValidationResult(emergencyCalloutSchema, {
+                                  title: e.target.value,
+                                  message: emMessage,
+                                  urgency: emUrgency,
+                                  city: emCity,
+                                  radiusKm: Number(emRadius)
+                                }).errors.title || ""
+                            }));
+                          }
+                        }}
                         onBlur={() =>
                           setEmErrors((p) => ({
                             ...p,
                             title:
-                              validateEmergencyCalloutForm({
+                              zodToValidationResult(emergencyCalloutSchema, {
                                 title: emTitle,
                                 message: emMessage,
                                 urgency: emUrgency,
@@ -891,12 +934,27 @@ export function CommunicationsPage() {
                         maxLength={VALIDATION_LIMITS.calloutMessageMax}
                         error={Boolean(emErrors.message)}
                         value={emMessage}
-                        onChange={(e) => setEmMessage(e.target.value)}
+                        onChange={(e) => {
+                          setEmMessage(e.target.value);
+                          if (emErrors.message) {
+                            setEmErrors((p) => ({
+                              ...p,
+                              message:
+                                zodToValidationResult(emergencyCalloutSchema, {
+                                  title: emTitle,
+                                  message: e.target.value,
+                                  urgency: emUrgency,
+                                  city: emCity,
+                                  radiusKm: Number(emRadius)
+                                }).errors.message || ""
+                            }));
+                          }
+                        }}
                         onBlur={() =>
                           setEmErrors((p) => ({
                             ...p,
                             message:
-                              validateEmergencyCalloutForm({
+                              zodToValidationResult(emergencyCalloutSchema, {
                                 title: emTitle,
                                 message: emMessage,
                                 urgency: emUrgency,
@@ -987,6 +1045,7 @@ export function CommunicationsPage() {
                       variant="destructive"
                       className="w-full"
                       loading={submittingEmergency}
+                      disabled={!emCheck.valid}
                     >
                       Send Nearby Emergency Alert
                     </Button>
@@ -1118,12 +1177,25 @@ export function CommunicationsPage() {
                       value={bulkSubject}
                       maxLength={VALIDATION_LIMITS.bulkSubjectMax}
                       error={Boolean(bulkErrors.subject)}
-                      onChange={(e) => setBulkSubject(e.target.value)}
+                      onChange={(e) => {
+                        setBulkSubject(e.target.value);
+                        if (bulkErrors.subject) {
+                          setBulkErrors((p) => ({
+                            ...p,
+                            subject:
+                              zodToValidationResult(bulkCommunicationSchema, {
+                                subject: e.target.value,
+                                body: bulkBody,
+                                channels: bulkChannels
+                              }).errors.subject || ""
+                          }));
+                        }
+                      }}
                       onBlur={() =>
                         setBulkErrors((p) => ({
                           ...p,
                           subject:
-                            validateBulkCommunicationForm({
+                            zodToValidationResult(bulkCommunicationSchema, {
                               subject: bulkSubject,
                               body: bulkBody,
                               channels: bulkChannels
@@ -1149,12 +1221,25 @@ export function CommunicationsPage() {
                       maxLength={VALIDATION_LIMITS.bulkBodyMax}
                       error={Boolean(bulkErrors.body)}
                       value={bulkBody}
-                      onChange={(e) => setBulkBody(e.target.value)}
+                      onChange={(e) => {
+                        setBulkBody(e.target.value);
+                        if (bulkErrors.body) {
+                          setBulkErrors((p) => ({
+                            ...p,
+                            body:
+                              zodToValidationResult(bulkCommunicationSchema, {
+                                subject: bulkSubject,
+                                body: e.target.value,
+                                channels: bulkChannels
+                              }).errors.body || ""
+                          }));
+                        }
+                      }}
                       onBlur={() =>
                         setBulkErrors((p) => ({
                           ...p,
                           body:
-                            validateBulkCommunicationForm({
+                            zodToValidationResult(bulkCommunicationSchema, {
                               subject: bulkSubject,
                               body: bulkBody,
                               channels: bulkChannels
@@ -1169,7 +1254,7 @@ export function CommunicationsPage() {
                   <Button
                     type="submit"
                     loading={submittingBulk}
-                    disabled={bulkChannels.length === 0}
+                    disabled={!bulkCheck.valid}
                   >
                     <Send className="h-4 w-4" />
                     Dispatch Bulk Message

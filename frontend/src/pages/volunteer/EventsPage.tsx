@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Calendar, Compass, MapPin, Search, Users } from "lucide-react";
+import { Bookmark, Calendar, Compass, MapPin, Search, ShieldCheck, Users } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { PageTransition, StaggerItem, StaggerList } from "../../components/motion/MotionPrimitives";
 import { CauseBadge } from "../../components/shared/CauseBadge";
@@ -18,10 +18,21 @@ import {
   SelectValue
 } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
-import { formatCountLabel, formatIndianDateTime, formatIndianNumber, pluralize } from "../../lib/formatters";
+import { useToast } from "../../components/ui/ToastProvider";
+import { useAuth } from "../../contexts/AuthContext";
+import { API_BASE } from "../../lib/apiConfig";
+import {
+  formatCountLabel,
+  formatIndianNumber,
+  formatIndianTimeRange,
+  formatRelativeIst,
+  pluralize
+} from "../../lib/formatters";
 import { EventItem } from "../../types";
 
 const PAGE_SIZE = 12;
+
+type EventBucketTab = "active" | "upcoming" | "ongoing" | "completed";
 
 const CAUSE_ITEMS = [
   { value: "", label: "All Causes" },
@@ -33,31 +44,71 @@ const CAUSE_ITEMS = [
   { value: "Disaster Relief", label: "Disaster Relief" }
 ];
 
+function isEventEnded(ev: EventItem): boolean {
+  if (ev.status === "completed" || ev.status === "cancelled") return true;
+  const endMs = new Date(ev.end_at).getTime();
+  return Number.isFinite(endMs) && endMs <= Date.now();
+}
+
+function resolveCoverUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith("http://") || url.startsWith("https://")) return url;
+  if (url.startsWith("/api/")) {
+    const baseWithoutApi = API_BASE.replace(/\/api$/, "");
+    return `${baseWithoutApi}${url}`;
+  }
+  return url;
+}
+
 export function EventsPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [bucketTab, setBucketTab] = useState<EventBucketTab>("active");
   const [q, setQ] = useState("");
   const [cause, setCause] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [bookmarkingId, setBookmarkingId] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
-  const load = async (overrides?: { q?: string; cause?: string; openOnly?: boolean }) => {
+  const load = async (overrides?: {
+    q?: string;
+    cause?: string;
+    openOnly?: boolean;
+    bucketTab?: EventBucketTab;
+  }) => {
     setLoading(true);
     setError("");
     const activeQ = overrides?.q ?? q;
     const activeCause = overrides?.cause ?? cause;
     const activeOpenOnly = overrides?.openOnly ?? openOnly;
+    const activeTab = overrides?.bucketTab ?? bucketTab;
     try {
       const params = new URLSearchParams();
+      if (activeTab === "upcoming" || activeTab === "ongoing" || activeTab === "completed") {
+        params.set("bucket", activeTab);
+      } else {
+        params.set("bucket", "all");
+      }
       if (activeQ.trim()) params.set("q", activeQ.trim());
       if (activeCause) params.set("cause", activeCause);
       if (activeOpenOnly) params.set("open_spots_only", "true");
       const res = await apiFetch<{ items: EventItem[] }>(`/events?${params.toString()}`);
-      setEvents(res.items);
+      const filtered =
+        activeTab === "active"
+          ? res.items.filter((ev) => !isEventEnded(ev) && ev.status !== "draft")
+          : activeTab === "upcoming"
+          ? res.items.filter((ev) => !isEventEnded(ev))
+          : res.items;
+      setEvents(filtered);
       setPage(1);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load events right now.");
+      const msg = err instanceof ApiError ? err.message : "Unable to load events right now.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setLoading(false);
     }
@@ -65,7 +116,7 @@ export function EventsPage() {
 
   useEffect(() => {
     load();
-  }, [cause, openOnly]);
+  }, [cause, openOnly, bucketTab]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,8 +127,47 @@ export function EventsPage() {
     setQ("");
     setCause("");
     setOpenOnly(false);
-    load({ q: "", cause: "", openOnly: false });
+    setBucketTab("active");
+    load({ q: "", cause: "", openOnly: false, bucketTab: "active" });
   };
+
+  const handleToggleBookmark = async (ev: EventItem) => {
+    if (!user) {
+      toast({ message: "Sign in to bookmark volunteer opportunities.", tone: "info" });
+      return;
+    }
+    setBookmarkingId(ev.id);
+    const nextState = !ev.is_bookmarked;
+    try {
+      await apiFetch(`/events/${ev.id}/bookmark`, {
+        method: nextState ? "POST" : "DELETE"
+      });
+      setEvents((prev) =>
+        prev.map((item) => (item.id === ev.id ? { ...item, is_bookmarked: nextState } : item))
+      );
+      toast({
+        message: nextState ? `Saved "${ev.title}" to bookmarks.` : `Removed "${ev.title}" from bookmarks.`,
+        tone: "success"
+      });
+    } catch (err) {
+      toast({
+        message: err instanceof ApiError ? err.message : "Could not update bookmark.",
+        tone: "error"
+      });
+    } finally {
+      setBookmarkingId(null);
+    }
+  };
+
+  const bucketTabs = useMemo(
+    () => [
+      { id: "active" as const, label: "Upcoming & Active" },
+      { id: "upcoming" as const, label: "Upcoming Only" },
+      { id: "ongoing" as const, label: "Ongoing Now" },
+      { id: "completed" as const, label: "Completed / Ended" }
+    ],
+    []
+  );
 
   return (
     <PageTransition>
@@ -97,8 +187,26 @@ export function EventsPage() {
           }
         />
 
-        <Card>
-          <CardContent className="p-4">
+        <Card className="glass-card">
+          <CardContent className="space-y-4 p-4">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Event timeframe">
+              {bucketTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={bucketTab === tab.id}
+                  onClick={() => setBucketTab(tab.id)}
+                  className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                    bucketTab === tab.id
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "border border-border bg-card text-foreground/80 hover:bg-muted"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <form onSubmit={handleSubmit} className="flex min-w-0 flex-wrap items-center gap-3">
               <div className="relative min-w-0 flex-1 basis-[220px]">
                 <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
@@ -210,22 +318,69 @@ export function EventsPage() {
             >
               {events.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((ev) => {
                 const locationText = `${ev.address}, ${ev.city}`;
+                const ended = isEventEnded(ev);
+                const coverSrc = !brokenImages[ev.id] ? resolveCoverUrl(ev.cover_image_url) : null;
                 return (
                   <StaggerItem key={ev.id} className="min-w-0">
-                    <Card className="flex h-full min-w-0 flex-col justify-between overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 hover:shadow-md">
-                      <CardContent className="flex h-full min-w-0 flex-col justify-between p-5">
+                    <Card className="glass-card flex h-full min-w-0 flex-col justify-between overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/40 hover:shadow-md">
+                      {coverSrc && (
+                        <div className="h-36 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                          <img
+                            src={coverSrc}
+                            alt={ev.title}
+                            loading="lazy"
+                            onError={() => setBrokenImages((prev) => ({ ...prev, [ev.id]: true }))}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <CardContent className="flex h-full min-w-0 flex-col justify-between p-4">
                         <div className="min-w-0">
                           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                            <CauseBadge cause={ev.cause} size="sm" />
-                            <StatusBadge value={ev.status} />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <CauseBadge cause={ev.cause} size="sm" />
+                              {ended ? (
+                                <span className="inline-flex items-center rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                  Event Ended
+                                </span>
+                              ) : (
+                                <StatusBadge value={ev.status} />
+                              )}
+                              {ev.verified_ngo !== false && (
+                                <span
+                                  title="Verified NGO"
+                                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                >
+                                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                  Verified
+                                </span>
+                              )}
+                            </div>
+                            {user && (
+                              <button
+                                type="button"
+                                disabled={bookmarkingId === ev.id}
+                                onClick={() => handleToggleBookmark(ev)}
+                                aria-label={ev.is_bookmarked ? "Remove bookmark" : "Save bookmark"}
+                                title={ev.is_bookmarked ? "Saved" : "Save opportunity"}
+                                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ${
+                                  ev.is_bookmarked
+                                    ? "border-teal-600 bg-teal-50 text-teal-700 dark:border-teal-500 dark:bg-teal-950/60 dark:text-teal-300"
+                                    : "border-border bg-card text-muted-foreground hover:bg-muted"
+                                }`}
+                              >
+                                <Bookmark className={`h-3.5 w-3.5 ${ev.is_bookmarked ? "fill-current" : ""}`} />
+                              </button>
+                            )}
                           </div>
 
-                          <h2
+                          <Link
+                            to={`/events/${ev.id}`}
                             title={ev.title}
-                            className="mt-3 min-w-0 text-base font-bold text-slate-900 line-clamp-2 [overflow-wrap:anywhere] dark:text-slate-100"
+                            className="mt-3 block min-w-0 truncate text-base font-bold text-slate-900 hover:text-teal-700 dark:text-slate-100 dark:hover:text-teal-400"
                           >
                             {ev.title}
-                          </h2>
+                          </Link>
 
                           <div
                             title={locationText}
@@ -244,6 +399,7 @@ export function EventsPage() {
                               {ev.required_skills.map((s) => (
                                 <span
                                   key={s}
+                                  title={s.replace(/_/g, " ")}
                                   className="max-w-full truncate rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 >
                                   {s.replace(/_/g, " ")}
@@ -254,11 +410,14 @@ export function EventsPage() {
                         </div>
 
                         <div className="mt-4 pt-2">
-                          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
                             <div className="min-w-0 flex-1 space-y-1 text-slate-600 dark:text-slate-300">
-                              <div className="flex items-center gap-1.5 [overflow-wrap:anywhere]">
+                              <div
+                                title={formatIndianTimeRange(ev.start_at, ev.end_at)}
+                                className="flex min-w-0 items-center gap-1.5"
+                              >
                                 <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
-                                <span>{formatIndianDateTime(ev.start_at)}</span>
+                                <span className="truncate">{formatRelativeIst(ev.start_at)}</span>
                               </div>
                               <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
                                 <Users className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
@@ -269,12 +428,18 @@ export function EventsPage() {
                               </div>
                             </div>
 
-                            <Link
-                              to={`/events/${ev.id}`}
-                              className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
-                            >
-                              Details &amp; Shifts
-                            </Link>
+                            {ended ? (
+                              <Button type="button" size="sm" disabled variant="secondary" className="shrink-0">
+                                Event Ended
+                              </Button>
+                            ) : (
+                              <Link
+                                to={`/events/${ev.id}`}
+                                className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
+                              >
+                                Details &amp; Shifts
+                              </Link>
+                            )}
                           </div>
                         </div>
                       </CardContent>

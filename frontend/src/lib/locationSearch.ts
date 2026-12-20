@@ -9,6 +9,19 @@ export interface SearchLocation {
   source: SearchMode;
 }
 
+export interface StructuredAddress {
+  house_building: string;
+  street: string;
+  area: string;
+  city: string;
+  state: string;
+  pincode: string;
+  landmark: string;
+  lat: number;
+  lng: number;
+  displayLabel: string;
+}
+
 export interface UserLocationSeed {
   lat?: number | null;
   lng?: number | null;
@@ -242,6 +255,90 @@ export function verifyAndSuggestCity(
 }
 
 const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
+const PHOTON_BASE = "https://photon.komoot.io/api";
+const CACHE_STORAGE_PREFIX = "seva_loc_cache_v1:";
+const AUTOCOMPLETE_CACHE_TTL_MS = 15 * 60 * 1000;
+const REVERSE_CACHE_TTL_MS = 30 * 60 * 1000;
+const MAX_MEMORY_CACHE_ENTRIES = 120;
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const memoryLocationCache = new Map<string, CacheEntry<unknown>>();
+
+export function clearLocationSearchCache(): void {
+  memoryLocationCache.clear();
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith(CACHE_STORAGE_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function readLocationCache<T>(key: string): T | null {
+  const now = Date.now();
+  const mem = memoryLocationCache.get(key) as CacheEntry<T> | undefined;
+  if (mem) {
+    if (mem.expiresAt > now) {
+      return mem.value;
+    }
+    memoryLocationCache.delete(key);
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(`${CACHE_STORAGE_PREFIX}${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CacheEntry<T>;
+        if (parsed && parsed.expiresAt > now) {
+          memoryLocationCache.set(key, parsed);
+          return parsed.value;
+        }
+        window.localStorage.removeItem(`${CACHE_STORAGE_PREFIX}${key}`);
+      }
+    }
+  } catch {
+    // Ignore localStorage unavailability or parse issues
+  }
+  return null;
+}
+
+function writeLocationCache<T>(key: string, value: T, ttlMs: number): void {
+  const entry: CacheEntry<T> = {
+    value,
+    expiresAt: Date.now() + ttlMs
+  };
+  if (memoryLocationCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryLocationCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      memoryLocationCache.delete(oldestKey);
+    }
+  }
+  memoryLocationCache.set(key, entry);
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(`${CACHE_STORAGE_PREFIX}${key}`, JSON.stringify(entry));
+    }
+  } catch {
+    // Ignore quota or private mode storage errors
+  }
+}
+
+export function isWithinIndiaBounds(lat: number, lng: number): boolean {
+  return lat >= 6.5 && lat <= 37.5 && lng >= 68.0 && lng <= 97.5;
+}
 
 export function isValidLatLng(lat: unknown, lng: unknown): boolean {
   return (
@@ -326,6 +423,18 @@ async function fetchJsonWithTimeout(url: string, fetcher?: FetchLike): Promise<u
 }
 
 interface NominatimAddress {
+  house_number?: string;
+  house_name?: string;
+  building?: string;
+  amenity?: string;
+  office?: string;
+  shop?: string;
+  attraction?: string;
+  public_building?: string;
+  road?: string;
+  pedestrian?: string;
+  residential?: string;
+  footway?: string;
   city?: string;
   town?: string;
   village?: string;
@@ -334,14 +443,48 @@ interface NominatimAddress {
   county?: string;
   suburb?: string;
   neighbourhood?: string;
+  quarter?: string;
+  city_district?: string;
+  locality?: string;
+  state?: string;
   postcode?: string;
+  country_code?: string;
 }
 
 interface NominatimResult {
   lat?: string | number;
   lon?: string | number;
+  name?: string;
   display_name?: string;
   address?: NominatimAddress;
+}
+
+interface PhotonProperties {
+  countrycode?: string;
+  country?: string;
+  name?: string;
+  housenumber?: string;
+  street?: string;
+  district?: string;
+  locality?: string;
+  suburb?: string;
+  city?: string;
+  town?: string;
+  village?: string;
+  county?: string;
+  state?: string;
+  postcode?: string;
+}
+
+interface PhotonFeature {
+  geometry?: {
+    coordinates?: [number, number];
+  };
+  properties?: PhotonProperties;
+}
+
+interface PhotonResponse {
+  features?: PhotonFeature[];
 }
 
 function extractAddressCity(addr?: NominatimAddress, fallbackCity = ""): string {
@@ -618,4 +761,339 @@ export async function resolveManualLocation(options: {
     return geocodeCity(cleanCity, options.fetcher);
   }
   throw new Error("Enter a city name or 6-digit pincode to search.");
+}
+
+function dedupeJoin(parts: Array<string | undefined | null>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of parts) {
+    const val = (raw || "").trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+export function formatStructuredAddressLine(addr: Partial<StructuredAddress>): string {
+  const joined = dedupeJoin([
+    addr.house_building,
+    addr.street,
+    addr.area,
+    addr.landmark,
+    addr.city,
+    addr.state,
+    addr.pincode
+  ]).join(", ");
+  return joined.length > 200 ? joined.slice(0, 200).trim() : joined;
+}
+
+function buildStructuredDisplayLabel(parts: {
+  house_building?: string;
+  street?: string;
+  area?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  fallback?: string;
+}): string {
+  const compact = dedupeJoin([
+    parts.house_building,
+    parts.street,
+    parts.area,
+    parts.city,
+    parts.state,
+    parts.pincode
+  ]);
+  if (compact.length > 0) {
+    return compact.slice(0, 4).join(", ");
+  }
+  return parts.fallback || "Selected Location";
+}
+
+function parseNominatimStructured(
+  item: NominatimResult,
+  lat: number,
+  lng: number
+): StructuredAddress {
+  const addr = item.address || {};
+  const houseBuilding = dedupeJoin([addr.house_number, addr.house_name, addr.building]).join(" ");
+  const street = (addr.road || addr.pedestrian || addr.residential || addr.footway || "").trim();
+  const area = (
+    addr.suburb ||
+    addr.neighbourhood ||
+    addr.quarter ||
+    addr.locality ||
+    addr.city_district ||
+    ""
+  ).trim();
+  const nearest = findNearestKnownPlace(lat, lng);
+  const city = extractAddressCity(addr, "") || (nearest && nearest.distanceKm <= 35 ? nearest.city : "");
+  const state = (addr.state || "").trim();
+  const pincode =
+    extractFirstPincode(addr.postcode) ||
+    (nearest && nearest.distanceKm <= 20 ? nearest.pincode : "");
+  const landmark = (addr.amenity || addr.attraction || addr.public_building || addr.office || addr.shop || item.name || "").trim();
+
+  const displayLabel = buildStructuredDisplayLabel({
+    house_building: houseBuilding,
+    street,
+    area,
+    city,
+    state,
+    pincode,
+    fallback: item.display_name || `GPS (${lat.toFixed(3)}, ${lng.toFixed(3)})`
+  });
+
+  return {
+    house_building: houseBuilding,
+    street,
+    area,
+    city,
+    state,
+    pincode,
+    landmark: landmark && landmark.toLowerCase() !== city.toLowerCase() ? landmark : "",
+    lat,
+    lng,
+    displayLabel
+  };
+}
+
+function parsePhotonStructured(feature: PhotonFeature): StructuredAddress | null {
+  const coords = feature.geometry?.coordinates;
+  if (!coords || coords.length < 2) return null;
+  const [lngRaw, latRaw] = coords;
+  const lat = Number(Number(latRaw).toFixed(5));
+  const lng = Number(Number(lngRaw).toFixed(5));
+  if (!isValidLatLng(lat, lng) || !isWithinIndiaBounds(lat, lng)) return null;
+
+  const props = feature.properties || {};
+  if (props.countrycode && props.countrycode.toUpperCase() !== "IN") return null;
+  if (!props.countrycode && props.country && props.country.toLowerCase() !== "india") return null;
+
+  const nearest = findNearestKnownPlace(lat, lng);
+  const houseBuilding = dedupeJoin([props.housenumber, props.name && !props.street ? "" : undefined]).join(" ");
+  const street = (props.street || "").trim();
+  const area = (props.suburb || props.locality || props.district || "").trim();
+  const city = (
+    props.city ||
+    props.town ||
+    props.village ||
+    props.county ||
+    (nearest && nearest.distanceKm <= 35 ? nearest.city : "")
+  ).trim();
+  const state = (props.state || "").trim();
+  const pincode =
+    extractFirstPincode(props.postcode) ||
+    (nearest && nearest.distanceKm <= 15 ? nearest.pincode : "");
+  const landmark =
+    props.name &&
+    props.name.toLowerCase() !== city.toLowerCase() &&
+    props.name.toLowerCase() !== area.toLowerCase()
+      ? props.name.trim()
+      : "";
+
+  const displayLabel = buildStructuredDisplayLabel({
+    house_building: houseBuilding || landmark,
+    street,
+    area,
+    city,
+    state,
+    pincode,
+    fallback: props.name || city || "India"
+  });
+
+  return {
+    house_building: houseBuilding,
+    street,
+    area,
+    city,
+    state,
+    pincode,
+    landmark,
+    lat,
+    lng,
+    displayLabel
+  };
+}
+
+/**
+ * India-restricted location autocomplete using Photon (India bbox) with Nominatim (countrycodes=in)
+ * and offline known-city/pincode fallback, backed by in-memory + localStorage caching.
+ */
+export async function searchIndiaLocationsAutocomplete(
+  query: string,
+  fetcher?: FetchLike
+): Promise<StructuredAddress[]> {
+  const clean = (query || "").trim();
+  if (clean.length < 2) return [];
+
+  const cacheKey = `ac:${clean.toLowerCase()}`;
+  const cached = readLocationCache<StructuredAddress[]>(cacheKey);
+  if (cached) return cached;
+
+  const results: StructuredAddress[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (item: StructuredAddress) => {
+    const dedupeKey = `${item.displayLabel.toLowerCase()}|${item.pincode}|${item.lat.toFixed(3)},${item.lng.toFixed(3)}`;
+    if (!seen.has(dedupeKey)) {
+      seen.add(dedupeKey);
+      results.push(item);
+    }
+  };
+
+  try {
+    const photonParams = new URLSearchParams({
+      q: clean,
+      bbox: "68.1,6.5,97.4,37.1",
+      limit: "6",
+      lang: "en"
+    });
+    const payload = (await fetchJsonWithTimeout(
+      `${PHOTON_BASE}/?${photonParams.toString()}`,
+      fetcher
+    )) as PhotonResponse | null;
+    const features = Array.isArray(payload?.features) ? payload.features : [];
+    for (const feature of features) {
+      const parsed = parsePhotonStructured(feature);
+      if (parsed) pushUnique(parsed);
+    }
+  } catch {
+    // Fall back to Nominatim below
+  }
+
+  if (results.length === 0) {
+    try {
+      const nomParams = new URLSearchParams({
+        format: "jsonv2",
+        addressdetails: "1",
+        limit: "6",
+        countrycodes: "in",
+        q: clean
+      });
+      const payload = await fetchJsonWithTimeout(
+        `${NOMINATIM_BASE}/search?${nomParams.toString()}`,
+        fetcher
+      );
+      const items = Array.isArray(payload) ? (payload as NominatimResult[]) : [];
+      for (const item of items) {
+        const lat = Number(item.lat);
+        const lng = Number(item.lon);
+        if (!isValidLatLng(lat, lng) || !isWithinIndiaBounds(lat, lng)) continue;
+        if (item.address?.country_code && item.address.country_code.toLowerCase() !== "in") continue;
+        pushUnique(
+          parseNominatimStructured(item, Number(lat.toFixed(5)), Number(lng.toFixed(5)))
+        );
+      }
+    } catch {
+      // Fall back to local Indian cities/pincodes below
+    }
+  }
+
+  if (results.length === 0) {
+    const lower = clean.toLowerCase();
+    for (const place of [...Object.values(KNOWN_PINCODES), ...Object.values(KNOWN_CITIES)]) {
+      if (
+        place.city.toLowerCase().includes(lower) ||
+        place.label.toLowerCase().includes(lower) ||
+        place.pincode.startsWith(clean)
+      ) {
+        const areaPart = place.label.includes(",") ? place.label.split(",")[0].trim() : "";
+        pushUnique({
+          house_building: "",
+          street: "",
+          area: areaPart,
+          city: place.city,
+          state: "",
+          pincode: place.pincode,
+          landmark: "",
+          lat: place.lat,
+          lng: place.lng,
+          displayLabel: place.label
+        });
+        if (results.length >= 6) break;
+      }
+    }
+  }
+
+  const sliced = results.slice(0, 6);
+  if (sliced.length > 0) {
+    writeLocationCache(cacheKey, sliced, AUTOCOMPLETE_CACHE_TTL_MS);
+  }
+  return sliced;
+}
+
+/**
+ * Reverse geocodes coordinates into structured Indian address fields with caching and offline fallback.
+ */
+export async function reverseGeocodeStructured(
+  lat: number,
+  lng: number,
+  fetcher?: FetchLike
+): Promise<StructuredAddress> {
+  if (!isValidLatLng(lat, lng)) {
+    throw new Error("Received invalid GPS coordinates.");
+  }
+  const roundedLat = Number(lat.toFixed(5));
+  const roundedLng = Number(lng.toFixed(5));
+  const cacheKey = `rev:${roundedLat.toFixed(4)},${roundedLng.toFixed(4)}`;
+  const cached = readLocationCache<StructuredAddress>(cacheKey);
+  if (cached) {
+    return { ...cached, lat: roundedLat, lng: roundedLng };
+  }
+
+  const query = new URLSearchParams({
+    format: "jsonv2",
+    addressdetails: "1",
+    lat: String(roundedLat),
+    lon: String(roundedLng)
+  });
+
+  try {
+    const payload = (await fetchJsonWithTimeout(
+      `${NOMINATIM_BASE}/reverse?${query.toString()}`,
+      fetcher
+    )) as NominatimResult | null;
+    if (payload && payload.address) {
+      const structured = parseNominatimStructured(payload, roundedLat, roundedLng);
+      writeLocationCache(cacheKey, structured, REVERSE_CACHE_TTL_MS);
+      return structured;
+    }
+  } catch {
+    // Graceful offline fallback below
+  }
+
+  const nearest = findNearestKnownPlace(roundedLat, roundedLng);
+  if (nearest && nearest.distanceKm <= 35) {
+    const areaPart = nearest.label.includes(",") ? nearest.label.split(",")[0].trim() : "";
+    const fallback: StructuredAddress = {
+      house_building: "",
+      street: "",
+      area: areaPart,
+      city: nearest.city,
+      state: "",
+      pincode: nearest.distanceKm <= 12 ? nearest.pincode : "",
+      landmark: "",
+      lat: roundedLat,
+      lng: roundedLng,
+      displayLabel: nearest.label
+    };
+    return fallback;
+  }
+
+  return {
+    house_building: "",
+    street: "",
+    area: "",
+    city: "",
+    state: "",
+    pincode: "",
+    landmark: "",
+    lat: roundedLat,
+    lng: roundedLng,
+    displayLabel: `Current Location (${roundedLat.toFixed(3)}, ${roundedLng.toFixed(3)})`
+  };
 }

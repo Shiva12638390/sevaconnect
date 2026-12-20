@@ -1,1566 +1,937 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { useGSAP } from "@gsap/react";
-import { useLenis } from "lenis/react";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ArrowUpRight,
-  CalendarCheck,
-  Compass,
-  FileCheck2,
-  HeartHandshake,
-  Mail,
-  MapPin,
-  MessageSquareText,
-  Phone,
-  QrCode,
-  ShieldCheck,
-  Sparkles,
-  Users
-} from "lucide-react";
-import { apiFetch } from "../../api/client";
-import SplitText from "../../components/SplitText";
-import SpotlightCard from "../../components/SpotlightCard";
-import TiltedCard from "../../components/TiltedCard";
-import { CauseBadge } from "../../components/shared/CauseBadge";
-import { Badge } from "../../components/ui/badge";
-import { Button } from "../../components/ui/button";
-import { Marquee } from "../../components/ui/marquee";
-import { ShimmerButton } from "../../components/ui/shimmer-button";
-import { FloatingPillMenu } from "../../components/landing/FloatingPillMenu";
-import { KeepScrollingNextPage } from "../../components/landing/KeepScrollingNextPage";
-import { LandingPreloader } from "../../components/landing/LandingPreloader";
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, ArrowUpRight, CalendarCheck, CheckCircle2, Mail, MapPin, Phone, QrCode, ShieldCheck, Users } from "lucide-react";
+import { Link } from "react-router-dom";
+import { gsap, ScrollTrigger, useGSAP } from "../../lib/gsap";
+import { useLenis } from "../../lib/lenis";
 import { SmoothScrollProvider } from "../../components/landing/SmoothScrollProvider";
-import { useLowPowerDevice, usePrefersReducedMotion } from "../../components/landing/usePrefersReducedMotion";
-import { useTheme } from "../../contexts/ThemeContext";
-import { formatIndianDate, formatIndianNumber } from "../../lib/formatters";
-import { EventItem } from "../../types";
+import { CustomCursor } from "../../components/landing/CustomCursor";
+import { MagneticButton } from "../../components/landing/MagneticButton";
+import { FloatingDock } from "../../components/landing/FloatingDock";
+import { RevealText } from "../../components/landing/RevealText";
+import { TextPressureHeading } from "../../components/landing/TextPressureHeading";
+import { TiltCard } from "../../components/landing/TiltCard";
+import { Counter } from "../../components/landing/Counter";
+import { VoicesCarousel } from "../../components/landing/VoicesCarousel";
+import { PeachFlutedCtaBand } from "../../components/landing/PeachFlutedCtaBand";
+import { usePrefersReducedMotion } from "../../components/landing/usePrefersReducedMotion";
+import { useRouteTransition } from "../../components/motion/RouteTransitionOverlay";
+import { ShutterTransition } from "../../components/motion/ShutterTransition";
 
-gsap.registerPlugin(ScrollTrigger, useGSAP);
+import { WebGLStageProvider } from "../../components/landing/webgl/WebGLStageContext";
 
-const VantaDotsBg = lazy(() => import("../../components/landing/VantaDotsBg"));
+const SharedWebGLStage = lazy(() => import("../../components/landing/webgl/SharedWebGLStage"));
+const CommunityFigureSlotRegistrar = lazy(
+  () => import("../../components/landing/webgl/CommunityFigureSlotRegistrar")
+);
+const PhotoDissolveSlotRegistrar = lazy(
+  () => import("../../components/landing/webgl/PhotoDissolveSlotRegistrar")
+);
 
-const PARTNER_NGOS = [
-  { name: "GreenRoots Trust", sector: "Urban Forestry", code: "GR" },
-  { name: "Annapurna Seva", sector: "Food Relief", code: "AS" },
-  { name: "VidyaDeep Collective", sector: "Education", code: "VD" },
-  { name: "Prana Medical Net", sector: "Healthcare", code: "PM" },
-  { name: "NadiClean Initiative", sector: "Watershed", code: "NC" },
-  { name: "Aasha Care Circle", sector: "Elder Care", code: "AC" },
-  { name: "Sahyog Relief Grid", sector: "Disaster Aid", code: "SR" },
-  { name: "Yuva Civic Corps", sector: "Youth Mentorship", code: "YC" }
-];
+interface FeaturedDrive {
+  id: string;
+  cause: string;
+  title: string;
+  organization: string;
+  city: string;
+  schedule: string;
+  spotsLeft: number;
+  totalSpots: number;
+  summary: string;
+}
 
-const SHOWCASE_FALLBACKS = [
+const FEATURED_DRIVES: FeaturedDrive[] = [
   {
-    id: "preview-1",
-    title: "Mobile First-Aid & Nutrition Outreach",
-    cause: "Healthcare",
-    city: "New Delhi",
-    open_spots: 14,
-    approved_count: 16,
-    volunteers_needed: 30,
-    start_at: "2026-12-12T08:30:00Z",
-    description:
-      "Coordinate ward-level nutrition kits and primary wellness screening with offline QR attendance check-in."
-  },
-  {
-    id: "preview-2",
-    title: "Evening Community Classroom Drive",
-    cause: "Education",
-    city: "Pune",
-    open_spots: 9,
-    approved_count: 11,
-    volunteers_needed: 20,
-    start_at: "2026-12-14T16:00:00Z",
-    description:
-      "Pair community math and reading mentors with neighborhood learning centers using conflict-free shifts."
-  },
-  {
-    id: "preview-3",
-    title: "Urban Tree Belt & Catchment Drive",
+    id: "urban-lakes",
     cause: "Environment",
+    title: "Bellandur Catchment & Sapling Drive",
+    organization: "GreenPulse Civic Trust",
     city: "Bengaluru",
-    open_spots: 18,
-    approved_count: 22,
-    volunteers_needed: 40,
-    start_at: "2026-12-18T06:30:00Z",
-    description:
-      "Organize sapling logistics, geofenced field check-ins, and verified certificate exports for student volunteers."
+    schedule: "Sun · 07:00 AM – 10:30 AM",
+    spotsLeft: 12,
+    totalSpots: 80,
+    summary: "Restore wetland buffers with guided native planting and digital attendance check-in."
   },
   {
-    id: "preview-4",
-    title: "Winter Warmth & Disaster Readiness Kit",
-    cause: "Disaster Relief",
-    city: "Jaipur",
-    open_spots: 12,
-    approved_count: 18,
-    volunteers_needed: 30,
-    start_at: "2026-12-20T09:00:00Z",
-    description:
-      "Rapid 10 km emergency volunteer dispatch and route guidance for community cold-weather distribution hubs."
+    id: "evening-stem",
+    cause: "Education",
+    title: "Community Reading & STEM Circle",
+    organization: "AshaKiran Learning Collective",
+    city: "Pune",
+    schedule: "Sat · 04:30 PM – 07:00 PM",
+    spotsLeft: 6,
+    totalSpots: 40,
+    summary: "Lead small-group learning circles for middle-school students with ready lesson kits."
+  },
+  {
+    id: "relief-screening",
+    cause: "Health",
+    title: "Neighborhood Vision & Care Camp",
+    organization: "Swasthya Mitra Foundation",
+    city: "Chennai",
+    schedule: "Wed · 09:00 AM – 01:00 PM",
+    spotsLeft: 4,
+    totalSpots: 50,
+    summary: "Support patient registration desks and guide families smoothly through checkups."
   }
 ];
 
-const FEATURE_SURFACE_GRADIENTS = [
-  "from-[#092b2a] via-[#0c3f3d] to-[#07181b]",
-  "from-[#131735] via-[#1c1b47] to-[#0a1426]",
-  "from-[#08241d] via-[#0f3a2f] to-[#071315]",
-  "from-[#1c1326] via-[#18223d] to-[#081018]"
-];
-
-const ZIPPER_CAPABILITIES = [
+const WORKFLOW_PILLARS = [
   {
-    title: "Nearby GPS Discovery",
-    tag: "5–50 km Radius",
-    summary: "Pinpoint community drives by live coordinates or Indian pincode with instant distance sorting.",
-    icon: MapPin
+    id: "location",
+    badge: "Location Discovery",
+    title: "Clear Neighborhood Map & Radius",
+    summary:
+      "Pin exact gathering points across Indian cities and filter open shifts by travel distance, skills, and date.",
+    icon: MapPin,
+    accent: "text-[#F28C28]"
   },
   {
-    title: "Offline Signed QR Passes",
-    tag: "Zero Signal Ready",
-    summary: "IndexedDB-cached Argon2id PIN badges let field coordinators verify arrivals even offline.",
-    icon: QrCode
+    id: "checkin",
+    badge: "Arrival Verification",
+    title: "Fast QR Badge & PIN Check-In",
+    summary:
+      "Confirm attendance cleanly at camp gates by scanning your badge with the camera or uploading a saved pass.",
+    icon: QrCode,
+    accent: "text-[#3FBFAD]"
   },
   {
-    title: "Conflict-Free Shift Locks",
-    tag: "Overlap Guard",
-    summary: "Atomic capacity updates and overlap detection prevent double-booked volunteer rosters.",
-    icon: CalendarCheck
-  },
-  {
-    title: "Live Roll Call & Chat",
-    tag: "Coordinator Desk",
-    summary: "Real-time event messaging plus instant Check In, Check Out, and Present attendance marking.",
-    icon: MessageSquareText
-  },
-  {
-    title: "Verified Impact PDFs",
-    tag: "Audit Grade",
-    summary: "Export official service logs, multilingual PDFs, and verified hour certificates in one click.",
-    icon: FileCheck2
+    id: "records",
+    badge: "Verified Hours",
+    title: "Accurate Service Logs & Certificates",
+    summary:
+      "Every check-in and check-out builds trusted volunteer history ready for multilingual PDF certificates.",
+    icon: CalendarCheck,
+    accent: "text-[#3FBFAD]"
   }
 ];
 
-const EDITORIAL_TESTIMONIALS = [
-  {
-    chapter: "North Ward Camp · New Delhi",
-    leadBefore: "Offline QR check-in took ",
-    highlight: "three seconds",
-    leadAfter: " in zero signal.",
-    quote:
-      "Having my signed QR card cached offline meant check-in took three seconds at an outer-ward flood camp where cellular signal dropped to zero.",
-    name: "Priya Sharma",
-    role: "Education & Relief Volunteer · New Delhi"
-  },
-  {
-    chapter: "Coastal Aid Chapter · Kochi",
-    leadBefore: "Scheduling shifts runs on ",
-    highlight: "zero double-booking",
-    leadAfter: " every weekend.",
-    quote:
-      "Scheduling shifts used to mean spreadsheet conflicts every Friday. Now volunteers lock shifts transparently without double-booking across neighborhoods.",
-    name: "Arjun Nair",
-    role: "District Field Coordinator · Kochi"
-  },
-  {
-    chapter: "Programs Office · Pune",
-    leadBefore: "Quarterly reporting is now ",
-    highlight: "one clean export",
-    leadAfter: " instead of spreadsheets.",
-    quote:
-      "End-of-quarter impact reporting went from two days of spreadsheet cleanup to one verified PDF and CSV export ready for board audits.",
-    name: "Meera Deshmukh",
-    role: "Programs Lead · Pune"
-  },
-  {
-    chapter: "Medical Relief Net · Jaipur",
-    leadBefore: "Radius alerts mobilized six clinicians in ",
-    highlight: "under an hour",
-    leadAfter: ".",
-    quote:
-      "The 10 km radius alert rallied six certified nursing alumni within an hour for an urgent weekend blood and triage drive.",
-    name: "Dr. Kabir Verma",
-    role: "Medical Volunteer · Jaipur"
-  },
-  {
-    chapter: "Campus Civic Corps · Kolkata",
-    leadBefore: "Downloading stamped proof took ",
-    highlight: "thirty seconds",
-    leadAfter: " end to end.",
-    quote:
-      "My university needed stamped proof of 40 civic fieldwork hours. Downloading my verified SevaConnect PDF took thirty seconds.",
-    name: "Ananya Roy",
-    role: "Campus Chapter Fellow · Kolkata"
-  },
-  {
-    chapter: "Supply Logistics · Bengaluru",
-    leadBefore: "Scoped event rooms keep field ",
-    highlight: "dispatches crystal clear",
-    leadAfter: ".",
-    quote:
-      "Scoped team chat keeps urgent supply dispatches focused per drive without mixing unrelated weekend threads.",
-    name: "Rohan Kulkarni",
-    role: "Logistics Lead · Bengaluru"
-  }
-];
+function StaticHeroBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-[1] bg-[#0B0F10]"
+      style={{
+        backgroundImage:
+          "radial-gradient(640px circle at 50% 24%, rgba(63, 191, 173, 0.08), transparent 65%), radial-gradient(480px circle at 76% 45%, rgba(242, 140, 40, 0.06), transparent 65%)"
+      }}
+    />
+  );
+}
 
-function dispatchLandingHeaderState(detail: { open?: boolean; dark?: boolean }) {
-  window.dispatchEvent(new CustomEvent("sevaconnect:landing-header", { detail }));
+function BlurGlassMagneticLink({
+  to,
+  children,
+  cursorLabel = "Explore",
+  ariaLabel
+}: {
+  to: string;
+  children: ReactNode;
+  cursorLabel?: string;
+  ariaLabel?: string;
+}) {
+  const linkRef = useRef<HTMLAnchorElement | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
+
+  useEffect(() => {
+    const el = linkRef.current;
+    if (!el || reducedMotion || typeof window === "undefined") return;
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+
+    const xTo = gsap.quickTo(el, "x", { duration: 0.3, ease: "power3.out" });
+    const yTo = gsap.quickTo(el, "y", { duration: 0.3, ease: "power3.out" });
+    let pulling = false;
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      const rect = el.getBoundingClientRect();
+      const nearX = Math.max(rect.left, Math.min(e.clientX, rect.right));
+      const nearY = Math.max(rect.top, Math.min(e.clientY, rect.bottom));
+      const dist = Math.hypot(e.clientX - nearX, e.clientY - nearY);
+
+      if (dist <= 84) {
+        pulling = true;
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        xTo((e.clientX - cx) * 0.3);
+        yTo((e.clientY - cy) * 0.3);
+      } else if (pulling) {
+        pulling = false;
+        gsap.to(el, {
+          x: 0,
+          y: 0,
+          duration: 0.5,
+          ease: "elastic.out(1, 0.45)",
+          overwrite: false
+        });
+      }
+    };
+
+    const resetPosition = () => {
+      pulling = false;
+      gsap.to(el, { x: 0, y: 0, duration: 0.5, ease: "elastic.out(1, 0.45)", overwrite: false });
+    };
+
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("blur", resetPosition);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("blur", resetPosition);
+      gsap.killTweensOf(el);
+    };
+  }, [reducedMotion]);
+
+  return (
+    <Link
+      ref={linkRef}
+      to={to}
+      data-magnetic="true"
+      data-cursor={cursorLabel}
+      aria-label={ariaLabel}
+      className="group relative inline-flex h-12 shrink-0 items-center justify-center gap-2.5 overflow-hidden rounded-full border border-white/25 bg-[#101719]/55 px-6 text-sm font-bold tracking-wide text-[#F5F7F7] shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-[border-color,box-shadow,transform] duration-300 ease-out hover:-translate-y-0.5 hover:border-[#3FBFAD]/80 hover:shadow-[0_14px_34px_rgba(63,191,173,0.28)] active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 origin-left scale-x-0 bg-gradient-to-r from-[#3FBFAD]/30 via-[#3FBFAD]/20 to-[#F28C28]/30 transition-transform duration-300 ease-out group-hover:scale-x-100"
+      />
+      <span className="relative z-10 whitespace-nowrap">{children}</span>
+      <ArrowUpRight
+        aria-hidden="true"
+        className="relative z-10 h-4 w-4 shrink-0 text-[#3FBFAD] transition-transform duration-300 ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#F28C28]"
+      />
+    </Link>
+  );
+}
+
+class StageErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
 }
 
 function LandingPageContent() {
-  const { theme } = useTheme();
-  const navigate = useNavigate();
   const lenis = useLenis();
   const reducedMotion = usePrefersReducedMotion();
-  const lowPower = useLowPowerDevice();
-
+  const routeTransition = useRouteTransition();
   const pageRef = useRef<HTMLDivElement | null>(null);
-  const heroBrandRef = useRef<HTMLSpanElement | null>(null);
-  const dockBrandRef = useRef<HTMLSpanElement | null>(null);
-  const zipperPinRef = useRef<HTMLElement | null>(null);
-  const featuredSectionRef = useRef<HTMLElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const storyProgressRef = useRef<number>(0);
+  const [stageReady, setStageReady] = useState(false);
+  const [entryShutterActive, setEntryShutterActive] = useState<boolean>(
+    () => !reducedMotion && !routeTransition?.hasNavigated && !routeTransition?.isTransitioning
+  );
 
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [nearbyPage, setNearbyPage] = useState(0);
-  const [activeZipperIdx, setActiveZipperIdx] = useState(0);
-  const [heroDocked, setHeroDocked] = useState(false);
-
-  const [statCounts, setStatCounts] = useState({
-    volunteers: 20,
-    initiatives: 8,
-    hours: 310,
-    cities: 8
+  // Sync top teal scroll progress rail smoothly with Lenis and fallback native scroll
+  useLenis(({ progress }) => {
+    if (progressBarRef.current) {
+      progressBarRef.current.style.transform = `scaleX(${Math.min(1, Math.max(0, progress)).toFixed(4)})`;
+    }
   });
 
   useEffect(() => {
-    apiFetch<{ items: EventItem[] }>("/events/public?status=open")
-      .then((res) => setEvents(res.items.slice(0, 8)))
-      .catch(() => {});
-  }, []);
+    setStageReady(true);
+    window.dispatchEvent(new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: true } }));
 
-  const targetInitiatives = Math.max(8, events.length);
-
-  // Refresh ScrollTrigger measurements whenever async public events render
-  useEffect(() => {
-    const id = window.requestAnimationFrame(() => {
-      ScrollTrigger.refresh();
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, [events.length]);
-
-  useEffect(() => {
+    const onNativeScroll = () => {
+      if (!progressBarRef.current) return;
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const pct = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      progressBarRef.current.style.transform = `scaleX(${pct.toFixed(4)})`;
+    };
+    window.addEventListener("scroll", onNativeScroll, { passive: true });
     return () => {
-      dispatchLandingHeaderState({ open: false, dark: false });
+      window.removeEventListener("scroll", onNativeScroll);
     };
   }, []);
 
-  const smoothScrollTo = (target: string | number) => {
-    if (lenis) {
-      lenis.scrollTo(target, { offset: typeof target === "string" ? -64 : 0, duration: 1.05 });
-      return;
-    }
-    if (typeof target === "number") {
-      window.scrollTo({ top: target, behavior: reducedMotion ? "auto" : "smooth" });
-      return;
-    }
-    document.querySelector(target)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
-  };
-
-  // Core HumaniseDigital-style GSAP ScrollTrigger & Flip Choreography
+  // Scroll choreography coupling: pin hero cleanly and track progress across sections
   useGSAP(
     () => {
       if (reducedMotion || !pageRef.current) {
-        setStatCounts({
-          volunteers: 20,
-          initiatives: targetInitiatives,
-          hours: 310,
-          cities: 8
-        });
-        setHeroDocked(true);
+        storyProgressRef.current = 0;
         return;
       }
 
-      // 1. Header Morph (compact logo -> full SevaConnect wordmark after scrolling past 240px)
-      ScrollTrigger.create({
-        trigger: "#hero",
-        start: "top+=240px top",
-        onEnter: () => dispatchLandingHeaderState({ open: true }),
-        onLeaveBack: () => dispatchLandingHeaderState({ open: false })
+      const mm = gsap.matchMedia();
+
+      // Scroll choreography: pin hero cleanly below sticky header across initial scroll window
+      mm.add("(min-width: 768px)", () => {
+        const heroEl = document.getElementById("hero");
+        if (heroEl) {
+          ScrollTrigger.create({
+            trigger: heroEl,
+            start: "top 64px",
+            end: "+=360",
+            pin: true,
+            scrub: true,
+            anticipatePin: 1,
+            onUpdate: (self) => {
+              storyProgressRef.current = self.progress * 0.85;
+            }
+          });
+        }
       });
 
-      // Dynamic dark-header inversion over dark Featured Drives stack
-      if (featuredSectionRef.current) {
+      const nearbyEl = document.getElementById("nearby-section");
+      const volunteersEl = document.getElementById("volunteers-section");
+      const impactEl = document.getElementById("impact-section");
+
+      if (nearbyEl) {
         ScrollTrigger.create({
-          trigger: featuredSectionRef.current,
-          start: "top 64px",
-          end: "bottom 64px",
-          onEnter: () => dispatchLandingHeaderState({ dark: true }),
-          onLeave: () => dispatchLandingHeaderState({ dark: false }),
-          onEnterBack: () => dispatchLandingHeaderState({ dark: true }),
-          onLeaveBack: () => dispatchLandingHeaderState({ dark: false })
+          trigger: nearbyEl,
+          start: "top bottom",
+          end: "center center",
+          scrub: true,
+          onUpdate: (self) => {
+            storyProgressRef.current = 0.85 + self.progress * 0.15;
+          }
         });
       }
 
-      // 2. Hero Entrance Stagger
-      gsap.from(".hero-stagger", {
-        y: 26,
-        opacity: 0,
-        duration: 0.72,
-        stagger: 0.08,
-        ease: "power3.out",
-        clearProps: "transform,opacity"
-      });
-
-      gsap.fromTo(
-        ".hero-micro-label",
-        { opacity: 0, y: 10 },
-        { opacity: 1, y: 0, duration: 0.8, delay: 0.25, ease: "power2.out" }
-      );
-
-      // 3. Impact Counters Roll-Up
-      const statsProxy = { v: 0, i: 0, h: 0, c: 0 };
-      gsap.to(statsProxy, {
-        v: 20,
-        i: targetInitiatives,
-        h: 310,
-        c: 8,
-        duration: 1.15,
-        ease: "power2.out",
-        scrollTrigger: {
-          trigger: ".impact-counters-band",
-          start: "top 90%",
-          once: true
-        },
-        onUpdate: () => {
-          setStatCounts({
-            volunteers: Math.round(statsProxy.v),
-            initiatives: Math.round(statsProxy.i),
-            hours: Math.round(statsProxy.h),
-            cities: Math.round(statsProxy.c)
-          });
-        }
-      });
-
-      // 4. Desktop/Tablet Responsive Choreography (GSAP MatchMedia)
-      const mm = gsap.matchMedia();
-
-      mm.add("(min-width: 768px)", () => {
-        // 4A. Hero "SevaConnect" -> Editorial Mission Line-2 Scrubbed Flight (GSAP Flip equivalent without DOM reparenting)
-        const heroBrand = heroBrandRef.current;
-        const dockBrand = dockBrandRef.current;
-        if (heroBrand && dockBrand) {
-          const measureFlight = () => {
-            const prev = heroBrand.style.transform;
-            heroBrand.style.transform = "none";
-            const hr = heroBrand.getBoundingClientRect();
-            const dr = dockBrand.getBoundingClientRect();
-            heroBrand.style.transform = prev;
-            const scale = hr.height > 0 ? dr.height / hr.height : 0.65;
-            return {
-              x: dr.left - hr.left,
-              y: dr.top - hr.top,
-              scale
-            };
-          };
-
-          gsap.to(heroBrand, {
-            x: () => measureFlight().x,
-            y: () => measureFlight().y,
-            scale: () => measureFlight().scale,
-            ease: "none",
-            scrollTrigger: {
-              trigger: "#hero",
-              start: "top 64px",
-              endTrigger: "#editorial-intro",
-              end: "top 30%",
-              scrub: 0.55,
-              invalidateOnRefresh: true,
-              onUpdate: (self) => {
-                setHeroDocked(self.progress >= 0.99);
-              }
-            }
-          });
-        }
-
-        // 4B. Featured Drives Sticky Card Stack: Scale + Depth Dimming + Floating Badge Parallax
-        const featuredCards = gsap.utils.toArray<HTMLElement>(".featured-stack-card");
-        featuredCards.forEach((card, idx) => {
-          const inner = card.querySelector<HTMLElement>(".featured-card-surface");
-          const badge = card.querySelector<HTMLElement>(".featured-badge-parallax");
-          const railFill = card.querySelector<HTMLElement>(".featured-rail-fill");
-
-          if (badge) {
-            gsap.fromTo(
-              badge,
-              { y: 36, scale: 0.95 },
-              {
-                y: -36,
-                scale: 1.03,
-                ease: "none",
-                scrollTrigger: {
-                  trigger: card,
-                  start: "top bottom",
-                  end: "bottom top",
-                  scrub: 0.6
-                }
-              }
-            );
-          }
-
-          if (railFill) {
-            gsap.fromTo(
-              railFill,
-              { scaleX: 0.15 },
-              {
-                scaleX: 1,
-                ease: "none",
-                scrollTrigger: {
-                  trigger: card,
-                  start: "top 80%",
-                  end: "top 20%",
-                  scrub: true
-                }
-              }
-            );
-          }
-
-          if (inner && idx < featuredCards.length - 1) {
-            const nextCard = featuredCards[idx + 1];
-            gsap.to(inner, {
-              scale: 0.94,
-              opacity: 0.62,
-              ease: "none",
-              scrollTrigger: {
-                trigger: nextCard,
-                start: "top 90%",
-                end: "top 18%",
-                scrub: 0.5
-              }
-            });
+      if (volunteersEl) {
+        ScrollTrigger.create({
+          trigger: volunteersEl,
+          start: "top bottom",
+          end: "center center",
+          scrub: true,
+          onUpdate: (self) => {
+            storyProgressRef.current = 1 + self.progress;
           }
         });
+      }
 
-        // 4C. Pinned "Zipper Mode" Capabilities Showcase (~1700px pinned scroll runway)
-        const zipperSection = zipperPinRef.current;
-        if (zipperSection) {
-          const zipperRows = gsap.utils.toArray<HTMLElement>(".zipper-row");
-          const zipTl = gsap.timeline({
-            scrollTrigger: {
-              trigger: zipperSection,
-              start: "top top",
-              end: "+=1700",
-              pin: true,
-              scrub: 0.7,
-              anticipatePin: 1,
-              onUpdate: (self) => {
-                const idx = Math.min(
-                  ZIPPER_CAPABILITIES.length - 1,
-                  Math.max(0, Math.floor(self.progress * ZIPPER_CAPABILITIES.length))
-                );
-                setActiveZipperIdx(idx);
-              }
-            }
-          });
-
-          zipperRows.forEach((row, idx) => {
-            if (idx === 0) return;
-            const fromRight = idx % 2 === 1;
-            zipTl.fromTo(
-              row,
-              { xPercent: fromRight ? 42 : -42, opacity: 0 },
-              { xPercent: 0, opacity: 1, duration: 1, ease: "power2.out" },
-              (idx - 1) * 0.85
-            );
-          });
-        }
-      });
-
-      // Mobile / Narrow Fallback (no pin/cross-section flight clipping)
-      mm.add("(max-width: 767px)", () => {
-        setHeroDocked(true);
-        gsap.utils.toArray<HTMLElement>(".zipper-row").forEach((row, idx) => {
-          if (idx === 0) return;
-          gsap.from(row, {
-            x: idx % 2 === 1 ? 36 : -36,
-            opacity: 0,
-            duration: 0.6,
-            ease: "power2.out",
-            clearProps: "transform,opacity",
-            scrollTrigger: {
-              trigger: row,
-              start: "top 88%",
-              once: true
-            }
-          });
+      if (impactEl) {
+        ScrollTrigger.create({
+          trigger: impactEl,
+          start: "top bottom",
+          end: "center center",
+          scrub: true,
+          onUpdate: (self) => {
+            storyProgressRef.current = 2 + self.progress;
+          }
         });
-      });
+      }
 
-      // 5. Tilted Capability Cards Entrance
-      gsap.from(".slide-tilt-card", {
-        x: (idx) => (idx % 2 === 0 ? -40 : 40),
-        y: 24,
-        opacity: 0,
-        duration: 0.72,
-        stagger: 0.1,
-        ease: "power3.out",
-        clearProps: "transform,opacity",
-        scrollTrigger: {
-          trigger: ".pillar-cards-grid",
-          start: "top 82%",
-          once: true
-        }
-      });
+      const heroWordmark = document.getElementById("hero-wordmark-text");
+      if (heroWordmark) {
+        gsap.fromTo(
+          heroWordmark,
+          { y: 20, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.65, ease: "sevaOut" }
+        );
+      }
 
-      // 6. Stacked Editorial Testimonial Cards Entrance
-      gsap.utils.toArray<HTMLElement>(".testimonial-editorial-card").forEach((card) => {
+      // Clip-path wipe + gentle parallax on workflow and preview cards
+      gsap.utils.toArray<HTMLElement>(".seva-wipe-card").forEach((card, idx) => {
         gsap.fromTo(
           card,
-          { y: 42, scale: 0.97, opacity: 0.2 },
+          { clipPath: "inset(16% 0% 0% 0%)", y: 28, opacity: 0 },
           {
+            clipPath: "inset(0% 0% 0% 0%)",
             y: 0,
-            scale: 1,
             opacity: 1,
-            ease: "none",
+            duration: 0.7,
+            delay: idx * 0.08,
+            ease: "sevaOut",
             scrollTrigger: {
               trigger: card,
-              start: "top 94%",
-              end: "top 58%",
-              scrub: 0.45
+              start: "top 86%",
+              once: true
             }
           }
         );
       });
 
-      // 7. Generic Reveals
-      gsap.utils.toArray<HTMLElement>(".gs-reveal").forEach((el) => {
-        gsap.from(el, {
-          y: 26,
-          opacity: 0,
-          duration: 0.68,
-          ease: "power2.out",
-          clearProps: "transform,opacity",
-          scrollTrigger: {
-            trigger: el,
-            start: "top 86%",
-            once: true
-          }
-        });
-      });
-
-      // 8. Dual Opposing Scroll-Scrubbed Tracks (Ribbon & Partner Logo Wall)
-      gsap.to(".humanise-scrub-track-a", {
-        xPercent: -18,
-        ease: "none",
-        scrollTrigger: {
-          trigger: ".humanise-scrub-band",
-          start: "top bottom",
-          end: "bottom top",
-          scrub: 0.75
-        }
-      });
-
-      gsap.fromTo(
-        ".humanise-scrub-track-b",
-        { xPercent: -18 },
-        {
-          xPercent: 4,
-          ease: "none",
-          scrollTrigger: {
-            trigger: ".humanise-scrub-band",
-            start: "top bottom",
-            end: "bottom top",
-            scrub: 0.75
-          }
-        }
-      );
-
-      gsap.fromTo(
-        ".partner-wall-track-a",
-        { xPercent: 0 },
-        {
-          xPercent: -24,
-          ease: "none",
-          scrollTrigger: {
-            trigger: ".partner-logo-wall",
-            start: "top bottom",
-            end: "bottom top",
-            scrub: 0.65
-          }
-        }
-      );
-
-      gsap.fromTo(
-        ".partner-wall-track-b",
-        { xPercent: -24 },
-        {
-          xPercent: 0,
-          ease: "none",
-          scrollTrigger: {
-            trigger: ".partner-logo-wall",
-            start: "top bottom",
-            end: "bottom top",
-            scrub: 0.65
-          }
-        }
-      );
-
-      return () => {
-        mm.revert();
-      };
+      return () => mm.revert();
     },
-    { scope: pageRef, dependencies: [reducedMotion, targetInitiatives] }
+    { scope: pageRef, dependencies: [reducedMotion] }
   );
 
-  const pillars = [
-    {
-      icon: MapPin,
-      badge: "Live GPS Radius",
-      title: "Nearby Events Map & Alerts",
-      desc: "Discover community drives within 5–50 km via GPS or pincode with instant navigation & push alerts.",
-      accent: "teal" as const
-    },
-    {
-      icon: QrCode,
-      badge: "Zero Signal Ready",
-      title: "Offline-Ready Signed QR ID",
-      desc: "PIN-protected QR login, IndexedDB-cached volunteer ID passes, and geofenced on-site check-in.",
-      accent: "orange" as const
-    },
-    {
-      icon: CalendarCheck,
-      badge: "Conflict Guard",
-      title: "Conflict-Free Shift Scheduling",
-      desc: "Automatic overlap validation and skill + proximity volunteer matching for NGO coordinators.",
-      accent: "teal" as const
-    },
-    {
-      icon: FileCheck2,
-      badge: "Instant Audits",
-      title: "Branded PDFs & Certificates",
-      desc: "Export signed volunteer service records, official certificates, and donor impact PDFs.",
-      accent: "orange" as const
+  const smoothScrollTo = (target: string | number) => {
+    if (typeof target === "number") {
+      if (lenis && !reducedMotion) lenis.scrollTo(target, { duration: 1 });
+      else window.scrollTo({ top: target, behavior: reducedMotion ? "auto" : "smooth" });
+      return;
     }
-  ];
-
-  const showcaseItems = useMemo(
-    () => (events.length > 0 ? events.slice(0, 4) : SHOWCASE_FALLBACKS),
-    [events]
-  );
-  const showcaseIsFallback = events.length === 0;
-
-  const nearbyPerPage = 3;
-  const nearbyTotalPages = Math.max(1, Math.ceil(events.length / nearbyPerPage));
-  const safeNearbyPage = Math.min(nearbyPage, nearbyTotalPages - 1);
-  const visibleNearbyEvents = events.slice(
-    safeNearbyPage * nearbyPerPage,
-    safeNearbyPage * nearbyPerPage + nearbyPerPage
-  );
-
-  const activeZipper = ZIPPER_CAPABILITIES[activeZipperIdx] || ZIPPER_CAPABILITIES[0];
+    const el = document.querySelector<HTMLElement>(target);
+    if (!el) return;
+    if (lenis && !reducedMotion) {
+      lenis.scrollTo(el, { offset: -72, duration: 0.95 });
+    } else {
+      el.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    }
+  };
 
   return (
-    <div ref={pageRef} className="relative overflow-x-clip bg-background text-foreground">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-teal-700 focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
-      >
-        Skip to main content
-      </a>
-      <LandingPreloader onDone={() => ScrollTrigger.refresh()} />
-      <FloatingPillMenu />
+    <div ref={pageRef} className="relative min-h-screen bg-[#0B0F10] text-[#F5F7F7] selection:bg-[#3FBFAD] selection:text-[#0B0F10]">
+      {entryShutterActive ? (
+        <ShutterTransition
+          variant="overlay"
+          mode="reveal"
+          active={entryShutterActive}
+          onComplete={() => setEntryShutterActive(false)}
+        />
+      ) : null}
 
-      <main id="main-content" tabIndex={-1} className="outline-none">
-        {/* 1. HERO CANVAS (OPEN OVERFLOW SO BRAND WORDMARK FLIES INTO SECTION 2) */}
+      {/* Thin top scroll progress bar in brand teal (#3FBFAD) */}
+      <div aria-hidden="true" className="pointer-events-none fixed left-0 right-0 top-0 z-50 h-[3px] bg-white/10">
+        <div
+          ref={progressBarRef}
+          className="h-full w-full origin-left bg-[#3FBFAD]"
+          style={{ transform: "scaleX(0)" }}
+        />
+      </div>
+
+      {/* Custom cursor (desktop fine pointer only) */}
+      <CustomCursor />
+
+      {/* Background visual stage: lightweight static layer first, lazy 3D backdrop loads smoothly */}
+      <StaticHeroBackdrop />
+      {stageReady ? (
+        <StageErrorBoundary>
+          <Suspense fallback={null}>
+            <SharedWebGLStage storyProgressRef={storyProgressRef} />
+          </Suspense>
+          {!reducedMotion ? (
+            <Suspense fallback={null}>
+              <CommunityFigureSlotRegistrar />
+            </Suspense>
+          ) : null}
+          {!reducedMotion ? (
+            <Suspense fallback={null}>
+              <PhotoDissolveSlotRegistrar />
+            </Suspense>
+          ) : null}
+        </StageErrorBoundary>
+      ) : null}
+
+      <main id="main-content" tabIndex={-1} className="relative z-10 outline-none">
+        {/* 1. HERO STAGE — Upper showcase window cleanly frames 3D "SEVACONNECT" wordmark above headline & CTAs */}
         <section
           id="hero"
-          className="relative z-20 flex min-h-[calc(100vh-4rem)] flex-col justify-between bg-gradient-to-br from-teal-50/80 via-background to-ember-50/60 px-4 pb-10 pt-8 dark:from-[#07161a] dark:via-background dark:to-[#1a110a] sm:px-8 sm:pt-12"
+          className="relative mx-auto flex min-h-[calc(100vh-4rem)] max-w-7xl flex-col justify-between px-4 pb-28 pt-2 sm:px-8 sm:pb-36 sm:pt-6"
         >
-          {/* Ambient clipped glows layer */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-teal-400/20 blur-3xl dark:bg-teal-500/15" />
-            <div className="absolute -bottom-24 left-12 h-80 w-80 rounded-full bg-ember-400/20 blur-3xl dark:bg-ember-500/15" />
-          </div>
-
-          <div className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between gap-8">
-            <div className="hero-stagger flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-4 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-ember-500" />
-                <span>SevaConnect · Verified NGO Portal</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge
-                  variant="secondary"
-                  size="sm"
-                  className="bg-teal-100 text-teal-900 dark:bg-teal-950/70 dark:text-teal-200"
-                >
-                  Pan-India Network
-                </Badge>
-                <span className="hidden font-mono text-ember-600 dark:text-ember-400 sm:inline">
-                  8 Cities · Field Tested
-                </span>
-              </div>
-            </div>
-
-            {/* Center Monumental Brand Typography + Flanking Micro-Labels */}
-            <div className="my-auto py-4">
-              <div className="flex items-center justify-center gap-4 md:justify-between">
-                <span className="hero-micro-label hidden font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-muted-foreground md:inline-block">
-                  WE ARE
-                </span>
-
-                <div className="relative z-30 text-center">
-                  <span
-                    ref={heroBrandRef}
-                    className={`inline-block origin-top-left will-change-transform transition-opacity duration-100 ${
-                      !reducedMotion && heroDocked ? "pointer-events-none md:opacity-0" : "opacity-100"
-                    }`}
-                  >
-                    {reducedMotion ? (
-                      <h1 className="text-[clamp(2.9rem,9.5vw,7.75rem)] font-extrabold leading-[0.95] tracking-tight text-foreground">
-                        SevaConnect
-                      </h1>
-                    ) : (
-                      <SplitText
-                        tag="h1"
-                        text="SevaConnect"
-                        splitType="chars"
-                        effect="rise"
-                        trigger="load"
-                        delay={28}
-                        duration={0.85}
-                        textAlign="center"
-                        accentColor="#f97316"
-                        className="text-[clamp(2.9rem,9.5vw,7.75rem)] font-extrabold leading-[0.95] tracking-tight text-foreground"
-                      />
-                    )}
-                  </span>
-                </div>
-
-                <span className="hero-micro-label hidden font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-muted-foreground md:inline-block">
-                  EST. 2026
-                </span>
-              </div>
-
-              <p className="hero-stagger mx-auto mt-7 max-w-2xl text-center text-lg font-medium leading-relaxed text-foreground/85 sm:text-xl">
-                Connecting NGOs to communities through{" "}
-                <span className="font-serif italic text-ember-600 dark:text-ember-400">
-                  verified field experiences
-                </span>
-                .
-              </p>
-
-              <div className="hero-stagger mt-7 flex flex-wrap items-center justify-center gap-3.5">
-                <ShimmerButton
-                  type="button"
-                  onClick={() => navigate("/register")}
-                  shimmerColor="#fb923c"
-                  background="#0f766e"
-                  className="h-12 px-7 text-sm font-bold shadow-lg shadow-teal-700/20"
-                >
-                  <span>Apply to Volunteer</span>
-                  <ArrowRight className="ml-2 h-4 w-4 text-ember-200" />
-                </ShimmerButton>
-
-                <Link
-                  to="/nearby"
-                  className="btn-tactile inline-flex h-12 items-center gap-2 rounded-full border border-teal-600/30 bg-card/90 px-6 text-sm font-bold text-teal-800 backdrop-blur hover:border-ember-500/60 hover:bg-card dark:text-teal-200"
-                >
-                  <MapPin className="h-4 w-4 text-ember-500" />
-                  <span>Explore Nearby Events</span>
-                </Link>
-
-                <Link
-                  to="/login"
-                  className="btn-tactile inline-flex h-12 items-center rounded-full bg-teal-700 px-6 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800"
-                >
-                  Member Sign In
-                </Link>
-              </div>
-            </div>
-
-            {/* Hero Bottom Scroll Footer Bar */}
-            <div className="hero-stagger flex flex-wrap items-center justify-between gap-4 border-t border-border/80 pt-5 text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-              <button
-                type="button"
-                onClick={() => smoothScrollTo("#editorial-intro")}
-                className="inline-flex items-center gap-2 transition-colors hover:text-teal-700 dark:hover:text-teal-300"
-              >
-                <ArrowDown className={`h-3.5 w-3.5 text-ember-500 ${reducedMotion ? "" : "animate-bounce"}`} />
-                <span>Scroll to Explore</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => smoothScrollTo("#vanta-dots")}
-                className="hidden items-center gap-1 transition-colors hover:text-ember-600 dark:hover:text-ember-400 sm:inline-flex"
-              >
-                <span>Featured Drives</span>
-                <sup className="text-[9px] text-ember-500">04</sup>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. EDITORIAL MISSION LOCKUP (HERO BRAND LANDS HERE ON SCROLL) */}
-        <section
-          id="editorial-intro"
-          className="relative z-10 border-y border-border bg-background px-4 py-20 sm:px-8 sm:py-32"
-        >
-          <div className="mx-auto max-w-7xl">
-            <h2 className="text-[clamp(2.35rem,6.4vw,5.25rem)] font-extrabold leading-[1.03] tracking-tight text-foreground">
-              <span className="block">We</span>
-              <span className="block">
-                <span
-                  ref={dockBrandRef}
-                  className={`inline-block transition-opacity duration-150 ${
-                    reducedMotion || heroDocked
-                      ? "text-teal-700 opacity-100 dark:text-teal-400"
-                      : "select-none text-transparent opacity-0"
-                  }`}
-                >
-                  SevaConnect
-                </span>
-              </span>
-              <span className="block">local drives</span>
-              <span className="block">
-                to generate real{" "}
-                <span className="text-ember-500 dark:text-ember-400">impact</span>
-              </span>
-            </h2>
-
-            <div className="mt-12 grid gap-10 lg:grid-cols-12 lg:items-end">
-              <div className="gs-reveal lg:col-span-6 lg:col-start-7">
-                <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-                  We build where communities, field coordinators, and volunteer logistics meet.
-                  Offline-ready QR badges, conflict-free shifts, and verified service records —
-                  every action tracked transparently.
-                </p>
-
-                <div className="mt-6 flex flex-wrap items-center gap-5">
-                  <Link
-                    to="/nearby"
-                    className="group inline-flex items-center gap-3 text-sm font-bold text-foreground transition-colors hover:text-ember-600 dark:hover:text-ember-400"
-                  >
-                    <span>Explore Nearby Map</span>
-                    <span className="h-2.5 w-2.5 rounded-full bg-ember-500 transition-transform duration-300 group-hover:scale-150" />
-                  </Link>
-                  <Link
-                    to="/events"
-                    className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700 hover:underline dark:text-teal-300"
-                  >
-                    Browse All Drives →
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            {/* Impact Counters Bar */}
-            <div className="impact-counters-band gs-reveal mt-16 grid grid-cols-2 gap-6 border-t border-border/80 pt-8 sm:grid-cols-4">
-              <div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-teal-700 dark:text-teal-300 sm:text-3xl">
-                  {formatIndianNumber(statCounts.volunteers)}+
-                </div>
-                <div className="mt-1 h-0.5 w-10 rounded-full bg-ember-500" />
-                <div className="mt-1.5 text-xs font-medium text-muted-foreground">
-                  Verified Volunteers
-                </div>
-              </div>
-              <div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-foreground sm:text-3xl">
-                  {formatIndianNumber(statCounts.initiatives)}
-                </div>
-                <div className="mt-1 h-0.5 w-10 rounded-full bg-teal-500" />
-                <div className="mt-1.5 text-xs font-medium text-muted-foreground">
-                  Open Initiatives
-                </div>
-              </div>
-              <div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-ember-600 dark:text-ember-400 sm:text-3xl">
-                  {formatIndianNumber(statCounts.hours)}+
-                </div>
-                <div className="mt-1 h-0.5 w-10 rounded-full bg-ember-500" />
-                <div className="mt-1.5 text-xs font-medium text-muted-foreground">
-                  Verified Hours
-                </div>
-              </div>
-              <div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-foreground sm:text-3xl">
-                  {formatIndianNumber(statCounts.cities)}
-                </div>
-                <div className="mt-1 h-0.5 w-10 rounded-full bg-teal-500" />
-                <div className="mt-1.5 text-xs font-medium text-muted-foreground">
-                  Active Cities
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* HUMANISE SCROLL-SCRUBBED KINETIC TYPOGRAPHY RIBBON */}
-        <section
-          aria-hidden="true"
-          className="humanise-scrub-band overflow-hidden border-b border-border bg-card/65 py-6 select-none"
-        >
-          <div className="humanise-scrub-track-a flex w-max gap-8 whitespace-nowrap font-mono text-xs font-bold uppercase tracking-[0.28em] text-teal-700/80 dark:text-teal-300/80">
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <span key={idx}>
-                VERIFIED VOLUNTEERS • NEARBY MAP • OFFLINE SIGNED QR • TRANSPARENT HOURS •
-              </span>
-            ))}
-          </div>
-          <div className="humanise-scrub-track-b mt-2.5 flex w-max gap-8 whitespace-nowrap text-2xl font-extrabold uppercase tracking-tight text-foreground/15 dark:text-white/15 sm:text-3xl">
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <span key={idx}>
-                LOCAL ACTION <span className="text-ember-500/60">/</span> FIELD CLARITY{" "}
-                <span className="text-teal-500/60">/</span> SHARED IMPACT{" "}
-                <span className="text-ember-500/60">/</span>
-              </span>
-            ))}
-          </div>
-        </section>
-
-        {/* 3. FEATURED DRIVES — FULL-BLEED STICKY STACKING PARALLAX CARDS (01 — 04) */}
-        <section
-          id="vanta-dots"
-          ref={featuredSectionRef}
-          className="relative border-b border-teal-500/20 bg-[#071115] px-4 py-20 text-white sm:px-8 sm:py-28"
-        >
-          {!reducedMotion && !lowPower && (
-            <Suspense
-              fallback={
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#071115]" />
-              }
+          {/* Editorial wordmark synthesizing all 7 references: unified typography, flanking eyebrows, accent dot, variable-weight hover & teal mist */}
+          <div
+            id="hero-wordmark-window"
+            className="flex min-h-[116px] w-full flex-1 items-center justify-center gap-6 sm:min-h-[188px] lg:min-h-[208px] lg:gap-12"
+          >
+            <span
+              aria-hidden="true"
+              className="hidden select-none whitespace-nowrap text-xs font-medium uppercase tracking-[0.2em] text-[#9CA8AA] lg:inline-block"
             >
-              <VantaDotsBg />
-            </Suspense>
-          )}
+              Verified Network
+            </span>
+
+            <div
+              id="hero-wordmark-text"
+              className="flex items-baseline justify-center text-center will-change-transform"
+              style={{ transformOrigin: "center center" }}
+            >
+              <TextPressureHeading
+                as="span"
+                text="SevaConnect"
+                minWeight={290}
+                maxWeight={780}
+                minWidth={84}
+                maxWidth={124}
+                restWeight={420}
+                restWidth={96}
+                radius={280}
+                className="text-[clamp(2.65rem,9.2vw,6.25rem)] tracking-[-0.04em] drop-shadow-[0_0_24px_rgba(63,191,173,0.12)]"
+                getCharClassName={(_ch, idx) =>
+                  idx < 4
+                    ? "text-[#F5F7F7]"
+                    : idx < 7
+                      ? "text-[#E6F7F4]"
+                      : idx < 9
+                        ? "text-[#C4EFE8]"
+                        : "text-[#92E3D7]"
+                }
+              />
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-[0.14em] w-[0.14em] shrink-0 rounded-full bg-[#F28C28] text-[clamp(2.65rem,9.2vw,6.25rem)] shadow-[0_0_16px_rgba(242,140,40,0.45)]"
+              />
+            </div>
+
+            <span
+              aria-hidden="true"
+              className="hidden select-none whitespace-nowrap text-xs font-medium uppercase tracking-[0.2em] text-[#9CA8AA] lg:inline-block"
+            >
+              Pan-India Chapters
+            </span>
+          </div>
+
+          <div className="mx-auto flex w-full max-w-5xl flex-col items-center space-y-3 text-center sm:space-y-5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#3FBFAD]/35 bg-[#11171A]/90 px-3 py-1 backdrop-blur-md sm:gap-2.5 sm:px-4 sm:py-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#F28C28]" aria-hidden="true" />
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#3FBFAD] sm:text-sm">
+                Verified NGO &amp; Volunteer Network
+              </span>
+            </div>
+
+            <RevealText
+              immediate
+              as="h1"
+              tokens={[
+                { text: "Connecting NGOs and communities through" },
+                { text: "verified field experiences", highlight: true }
+              ]}
+              className="font-display text-[1.75rem] font-extrabold leading-[1.08] tracking-tight text-[#F5F7F7] sm:text-5xl xl:text-[3.25rem]"
+            />
+
+            <p className="max-w-2xl text-sm leading-relaxed text-[#D2DCDE] sm:text-base lg:text-lg">
+              Discover vetted local drives within reach, check in cleanly at the venue, and build an audited record of every community hour you serve.
+            </p>
+
+            {/* Clear CTA hierarchy with equal h-12 height */}
+            <div className="flex w-full flex-col items-center justify-center gap-2.5 pt-1 sm:w-auto sm:flex-row sm:gap-4">
+              <MagneticButton variant="primary" to="/register" cursorLabel="Apply">
+                Apply to Volunteer
+              </MagneticButton>
+
+              <MagneticButton
+                variant="secondary"
+                to="/nearby"
+                cursorLabel="Explore"
+                icon={<MapPin className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />}
+              >
+                Explore Nearby Events
+              </MagneticButton>
+
+              <MagneticButton variant="tertiary" to="/login" cursorLabel="Sign In">
+                Member Sign In
+              </MagneticButton>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => smoothScrollTo("#who-we-are")}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#11171A]/80 px-4 py-2 text-sm font-semibold uppercase tracking-[0.08em] text-[#E5ECEC] transition duration-300 hover:border-[#3FBFAD] hover:text-[#3FBFAD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
+              >
+                <span>Scroll to Next Section</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. WHO WE ARE — Overlapping editorial display over the shared community silhouette stage */}
+        <section
+          id="who-we-are"
+          className="relative flex min-h-[min(100vh,860px)] items-end overflow-hidden border-t border-white/10 px-4 pb-24 pt-72 sm:px-8 sm:pb-28 lg:items-center lg:py-28"
+        >
+          {/* Scrims keep #F5F7F7 legible on mobile (bottom-up) and desktop (left-to-right) without muting the silhouette */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#071115]/75 via-[#071115]/45 to-[#071115]/90"
+            className="pointer-events-none absolute inset-0 lg:hidden"
+            style={{
+              background: reducedMotion
+                ? "radial-gradient(400px circle at 50% 34%, rgba(63, 191, 173, 0.14), transparent 62%), radial-gradient(260px circle at 50% 24%, rgba(242, 140, 40, 0.11), transparent 60%), linear-gradient(180deg, rgba(11, 15, 16, 0.12) 0%, rgba(11, 15, 16, 0.72) 52%, rgba(11, 15, 16, 0.96) 78%)"
+                : "linear-gradient(180deg, rgba(11, 15, 16, 0.0) 0%, rgba(11, 15, 16, 0.12) 44%, rgba(11, 15, 16, 0.88) 66%, rgba(11, 15, 16, 0.96) 100%)"
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 hidden lg:block"
+            style={{
+              background: reducedMotion
+                ? "radial-gradient(560px circle at 72% 52%, rgba(63, 191, 173, 0.14), transparent 62%), radial-gradient(360px circle at 68% 36%, rgba(242, 140, 40, 0.11), transparent 60%), linear-gradient(90deg, rgba(11, 15, 16, 0.88) 0%, rgba(11, 15, 16, 0.35) 58%, rgba(11, 15, 16, 0.12) 100%)"
+                : "linear-gradient(90deg, rgba(11, 15, 16, 0.82) 0%, rgba(11, 15, 16, 0.32) 48%, rgba(11, 15, 16, 0.0) 80%)"
+            }}
           />
 
-          <div className="relative z-10 mx-auto max-w-7xl">
-            <div className="gs-reveal flex flex-wrap items-end justify-between gap-4 pb-10">
-              <div>
-                <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.2em] text-teal-300">
-                  <span className="h-2 w-2 rounded-full bg-ember-500" />
-                  <span>01 · Featured Initiatives</span>
-                </div>
-                <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-6xl">
-                  Featured Drives
-                  <sup className="ml-1.5 font-mono text-lg font-bold text-ember-400 sm:text-2xl">
-                    0{showcaseItems.length}
-                  </sup>
-                </h2>
+          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-center lg:gap-10">
+            {/* Open upper showcase space on desktop; mobile uses pt-72 above the pill */}
+            <div className="hidden lg:order-2 lg:col-span-5 lg:block lg:min-h-[420px]" aria-hidden="true" />
+
+            <div className="flex flex-col items-start space-y-4 sm:space-y-5 lg:order-1 lg:col-span-7 lg:space-y-6">
+              <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/15 bg-[#0B0F10]/75 px-3 py-1 backdrop-blur-md sm:gap-2.5 sm:px-4 sm:py-1.5">
+                <span className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
+                  <span className="h-2 w-2 rounded-full bg-[#3FBFAD]" />
+                  <span className="h-2 w-2 rounded-full bg-[#F28C28]" />
+                </span>
+                <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.07em] text-[#E5ECEC] sm:text-sm sm:tracking-[0.1em]">
+                  SevaConnect · Community Network
+                </span>
               </div>
-              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
-                SCROLL TO EXPLORE
-              </span>
+
+              <div className="space-y-2.5 sm:space-y-3">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#3FBFAD] sm:text-sm">
+                  Who we are
+                </p>
+                <RevealText
+                  as="h2"
+                  tokens={[
+                    { text: "People first." },
+                    { text: "Verified impact.", highlight: true }
+                  ]}
+                  className="font-display text-3xl font-extrabold leading-[1.05] tracking-tight text-[#F5F7F7] drop-shadow-[0_6px_28px_rgba(11,15,16,0.92)] sm:text-6xl lg:text-7xl"
+                />
+              </div>
+
+              <p className="max-w-xl text-sm leading-relaxed text-[#E3ECEE] drop-shadow-[0_2px_16px_rgba(11,15,16,0.9)] sm:text-lg">
+                Neighbors, student chapters, and vetted NGOs united on one trusted ground record—so every hour served counts where it matters most.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 sm:pt-2">
+                <BlurGlassMagneticLink to="/nearby" cursorLabel="Explore" ariaLabel="Explore drives">
+                  Explore drives
+                </BlurGlassMagneticLink>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. NEARBY EVENTS STORY SECTION */}
+        <section
+          id="nearby-section"
+          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-24 sm:px-8"
+        >
+          <div className="mx-auto max-w-7xl space-y-12">
+            <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
+              <div className="space-y-4 lg:col-span-7">
+                <div className="inline-flex items-center gap-2.5 text-sm font-semibold uppercase tracking-[0.08em] text-[#F28C28]">
+                  <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F28C28] opacity-75" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#F28C28]" />
+                  </span>
+                  <span>Nearby Volunteer Opportunities</span>
+                </div>
+
+                <RevealText
+                  as="h2"
+                  tokens={[
+                    { text: "Find neighborhood drives with" },
+                    { text: "real distance clarity", highlight: true }
+                  ]}
+                  className="font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#F5F7F7] sm:text-5xl"
+                />
+
+                <p className="max-w-2xl text-base leading-relaxed text-[#C6D2D4]">
+                  Search by pincode, drag the venue pin across any Indian city, and reserve open shifts before capacity fills.
+                </p>
+              </div>
+
+              <div className="flex lg:col-span-5 lg:justify-end">
+                <MagneticButton
+                  variant="secondary"
+                  to="/nearby"
+                  cursorLabel="View"
+                  icon={<MapPin className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />}
+                >
+                  Open Full Opportunity Map
+                </MagneticButton>
+              </div>
             </div>
 
-            {/* Vertical Sticky Stacking Card Runway */}
-            <div className="space-y-8 md:space-y-12">
-              {showcaseItems.map((ev, idx) => {
-                const gradient = FEATURE_SURFACE_GRADIENTS[idx % FEATURE_SURFACE_GRADIENTS.length];
+            {/* 3D Tilt Cards with Radial Glare & Pulsing Event Pins */}
+            <div className="grid gap-6 md:grid-cols-3">
+              {FEATURED_DRIVES.map((drive) => {
+                const filledPct = Math.round(((drive.totalSpots - drive.spotsLeft) / drive.totalSpots) * 100);
                 return (
-                  <article
-                    key={ev.id}
-                    className="featured-stack-card md:sticky"
-                    style={{
-                      top: `calc(5.25rem + ${idx * 14}px)`,
-                      zIndex: 10 + idx
-                    }}
-                  >
-                    <div
-                      className={`featured-card-surface relative flex min-h-[460px] flex-col justify-between overflow-hidden rounded-[2rem] border border-white/15 bg-gradient-to-br ${gradient} p-6 shadow-2xl sm:min-h-[540px] sm:p-10`}
-                    >
-                      {/* Decorative glowing geometric arcs matching Humanise Showcase */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full border border-teal-400/20"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-28 -left-20 h-96 w-96 rounded-full border border-ember-400/20"
-                      />
-
-                      {/* Card Top Row: 01 ——— 04 progress meter + Open spots */}
-                      <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-3 font-mono text-xs font-bold tabular-nums text-white/90">
-                          <span>{String(idx + 1).padStart(2, "0")}</span>
-                          <div className="h-0.5 w-16 overflow-hidden rounded-full bg-white/25 sm:w-24">
-                            <div className="featured-rail-fill h-full w-full origin-left bg-ember-400" />
-                          </div>
-                          <span className="text-white/55">
-                            {String(showcaseItems.length).padStart(2, "0")}
+                  <TiltCard key={drive.id} cursorLabel="View" className="seva-wipe-card flex h-full flex-col justify-between">
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 rounded-full border border-[#3FBFAD]/35 bg-[#3FBFAD]/10 px-3 py-1 text-sm font-semibold uppercase tracking-[0.08em] text-[#3FBFAD]">
+                          {drive.cause}
+                        </span>
+                        <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#F28C28]">
+                          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F28C28] opacity-75" />
+                            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#F28C28]" />
                           </span>
-                        </div>
-
-                        <span className="rounded-full border border-white/20 bg-black/25 px-3 py-1 text-xs font-semibold text-ember-300 backdrop-blur-sm">
-                          {formatIndianNumber(ev.open_spots)} spots open
+                          <span>{drive.city}</span>
                         </span>
                       </div>
 
-                      {/* Center Floating Parallax Cause Emblem Badge */}
-                      <div className="featured-badge-parallax relative z-10 my-8 flex justify-center">
-                        <div className="flex max-w-xs flex-col items-center rounded-3xl border border-white/20 bg-white/95 px-8 py-6 text-center text-slate-900 shadow-2xl">
-                          <CauseBadge cause={ev.cause} size="sm" />
-                          <div className="mt-3 text-base font-extrabold tracking-tight text-slate-900">
-                            {ev.city}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] font-semibold text-teal-700">
-                            {formatIndianDate(ev.start_at)} ·{" "}
-                            {formatIndianNumber(ev.approved_count)}/{formatIndianNumber(ev.volunteers_needed)} filled
-                          </div>
+                      <h3 className="font-display text-2xl font-bold tracking-tight text-[#F5F7F7]">
+                        {drive.title}
+                      </h3>
+
+                      <p className="text-sm leading-relaxed text-[#C6D2D4]">{drive.summary}</p>
+                    </div>
+
+                    <div className="mt-8 space-y-4 border-t border-white/10 pt-4">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-sm font-medium text-[#D2DCDE]">
+                          <span>{drive.organization}</span>
+                          <span className="font-bold text-[#3FBFAD]">{drive.spotsLeft} spots left</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#3FBFAD] to-[#F28C28]"
+                            style={{ width: `${filledPct}%` }}
+                          />
                         </div>
                       </div>
 
-                      {/* Card Bottom Details + Action */}
-                      <div className="relative z-10 flex flex-col justify-between gap-5 border-t border-white/15 pt-5 md:flex-row md:items-end">
-                        <div className="max-w-2xl">
-                          <h3 className="text-2xl font-extrabold leading-tight text-white [overflow-wrap:anywhere] sm:text-3xl">
-                            {ev.title}
-                          </h3>
-                          <p className="mt-2 line-clamp-2 text-sm text-slate-200/85">
-                            {ev.description}
-                          </p>
-                        </div>
-
+                      <div className="flex items-center justify-between text-sm text-[#9CA8AA]">
+                        <span>{drive.schedule}</span>
                         <Link
-                          to={showcaseIsFallback ? "/nearby" : `/events/${ev.id}`}
-                          className="btn-tactile inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-teal-700 px-6 text-xs font-bold text-white shadow-lg hover:bg-teal-800"
+                          to="/nearby"
+                          className="font-bold text-[#3FBFAD] transition hover:text-[#F28C28] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
                         >
-                          <span>{showcaseIsFallback ? "Explore Nearby Map" : "View Shifts & Apply"}</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
+                          Reserve →
                         </Link>
                       </div>
                     </div>
-                  </article>
+                  </TiltCard>
                 );
               })}
             </div>
           </div>
         </section>
 
-        {/* 4. PINNED "ZIPPER MODE" CORE CAPABILITIES (PINNED ON DESKTOP + INTERACTIVE TILTED CARDS) */}
+        <ShutterTransition variant="band" className="border-t border-white/10" />
+
+        {/* 3. VOLUNTEERS & FIELD WORKFLOWS SECTION — Morph Target: Group of People */}
         <section
-          id="features"
-          ref={zipperPinRef}
-          className="relative flex min-h-[82vh] items-center overflow-hidden border-b border-border bg-background px-4 pb-16 pt-24 sm:px-8"
+          id="volunteers-section"
+          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-24 sm:px-8"
         >
-          <div className="mx-auto flex max-w-7xl flex-col justify-center">
-            <div className="text-center">
-              <div className="font-mono text-xs font-bold uppercase tracking-[0.22em] text-muted-foreground">
-                02 · Core Capabilities
+          <div className="mx-auto max-w-7xl space-y-12">
+            <div className="max-w-3xl space-y-4">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-[#3FBFAD]">
+                <Users className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
+                <span>Built for Field Teams</span>
               </div>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Scroll smoothly through our field platform stack — or select any row to inspect.
-              </p>
+
+              <RevealText
+                as="h2"
+                tokens={[
+                  { text: "Every shift works from registration to" },
+                  { text: "verified sign-out", highlight: true }
+                ]}
+                className="font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#F5F7F7] sm:text-5xl"
+              />
             </div>
 
-            <div className="mt-10 flex flex-col items-center space-y-2 sm:space-y-3">
-              {ZIPPER_CAPABILITIES.map((cap, idx) => {
-                const isActive = idx === activeZipperIdx;
+            <div className="grid gap-6 md:grid-cols-3">
+              {WORKFLOW_PILLARS.map((item) => {
+                const Icon = item.icon;
                 return (
-                  <button
-                    key={cap.title}
-                    type="button"
-                    onMouseEnter={() => setActiveZipperIdx(idx)}
-                    onFocus={() => setActiveZipperIdx(idx)}
-                    onClick={() => setActiveZipperIdx(idx)}
-                    className={`zipper-row block max-w-full cursor-pointer text-center text-[clamp(1.65rem,4.6vw,3.85rem)] font-extrabold leading-[1.08] tracking-tight transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-500 ${
-                      isActive
-                        ? "text-ember-500 dark:text-ember-400"
-                        : "text-foreground/85 hover:text-teal-700 dark:hover:text-teal-300"
-                    }`}
+                  <div
+                    key={item.id}
+                    className="seva-wipe-card flex flex-col justify-between rounded-3xl border border-white/15 bg-[#11171A] p-8 transition duration-300 hover:border-[#3FBFAD]/50"
                   >
-                    {cap.title}
-                  </button>
+                    <div className="space-y-4">
+                      <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
+                        <Icon className={`h-6 w-6 ${item.accent}`} aria-hidden="true" />
+                      </span>
+                      <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#9CA8AA]">
+                        {item.badge}
+                      </div>
+                      <h3 className="font-display text-2xl font-bold text-[#F5F7F7]">{item.title}</h3>
+                      <p className="text-sm leading-relaxed text-[#C6D2D4]">{item.summary}</p>
+                    </div>
+
+                    <div className="mt-8 flex items-center gap-2 text-sm font-semibold text-[#3FBFAD]">
+                      <CheckCircle2 className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
+                      <span>Ready on mobile &amp; desktop</span>
+                    </div>
+                  </div>
                 );
               })}
             </div>
-
-            {/* Active Zipper Capability Detail Strip */}
-            <div className="mx-auto mt-10 flex w-full max-w-2xl items-center justify-between gap-4 rounded-2xl border border-border bg-card px-5 py-4 shadow-sm">
-              <div className="flex min-w-0 items-start gap-3">
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-teal-950/70 dark:text-teal-300">
-                  <activeZipper.icon className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-foreground">{activeZipper.title}</span>
-                    <Badge
-                      variant="secondary"
-                      size="sm"
-                      className="bg-ember-100 text-ember-700 dark:bg-ember-700/30 dark:text-ember-200"
-                    >
-                      {activeZipper.tag}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                    {activeZipper.summary}
-                  </p>
-                </div>
-              </div>
-              <span className="hidden shrink-0 font-mono text-xs font-bold tabular-nums text-muted-foreground sm:inline">
-                0{activeZipperIdx + 1} / 0{ZIPPER_CAPABILITIES.length}
-              </span>
-            </div>
           </div>
         </section>
 
-        {/* Interactive Tilted Pillar Cards Grid */}
-        <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
-          <div className="pillar-cards-grid grid gap-6 sm:grid-cols-2">
-            {pillars.map((p) => {
-              const Icon = p.icon;
-              const isOrange = p.accent === "orange";
-              return (
-                <div key={p.title} className="slide-tilt-card">
-                  <TiltedCard
-                    containerWidth="100%"
-                    containerHeight="250px"
-                    imageWidth="100%"
-                    imageHeight="250px"
-                    rotateAmplitude={lowPower ? 0 : 10}
-                    scaleOnHover={lowPower ? 1 : 1.03}
-                    smoothness={0.35}
-                    intro={false}
-                    glare={lowPower ? 0 : 0.25}
-                    glareColor={isOrange ? "#fb923c" : "#2dd4bf"}
-                    shadow={lowPower ? 0 : 0.28}
-                    showTooltip={false}
-                    radius="1.5rem"
-                    className="w-full"
-                  >
-                    <div className="flex h-full w-full flex-col justify-between rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
-                      <div className="flex items-start justify-between gap-3">
-                        <span
-                          className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl sm:h-12 sm:w-12 ${
-                            isOrange
-                              ? "bg-ember-100 text-ember-600 dark:bg-ember-700/30 dark:text-ember-300"
-                              : "bg-teal-100 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300"
-                          }`}
-                        >
-                          <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={
-                            isOrange
-                              ? "border-ember-300 text-ember-700 dark:border-ember-700/60 dark:text-ember-300"
-                              : "border-teal-300 text-teal-800 dark:border-teal-800 dark:text-teal-300"
-                          }
-                        >
-                          {p.badge}
-                        </Badge>
-                      </div>
-
-                      <div className="mt-4">
-                        <h3 className="text-lg font-bold text-foreground sm:text-xl">{p.title}</h3>
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                          {p.desc}
-                        </p>
-                      </div>
-                    </div>
-                  </TiltedCard>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 5. NEARBY OPPORTUNITIES SPOTLIGHT GRID */}
-        <section id="nearby-grid" className="mx-auto max-w-7xl px-4 pb-20 pt-4 sm:px-6 sm:pb-24">
-          <div className="gs-reveal flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-teal-700 dark:text-teal-400">
-                03 · Nearby Opportunities
+        {/* 4. FIELD IMPACT SHOWCASE — Light #F4F6F6 band framing the scroll-linked field photo */}
+        <ShutterTransition variant="band" className="border-t border-white/10" />
+        <section
+          id="impact-showcase"
+          data-dissolve-progress="0.000"
+          className={`relative min-h-[190vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
+        >
+          <div className="sticky top-16 flex min-h-[calc(100vh-4rem)] flex-col items-center justify-between gap-4 px-4 pb-28 pt-8 sm:gap-5 sm:px-8 sm:pb-32 sm:pt-10">
+            <div className="mx-auto max-w-3xl space-y-2 text-center">
+              <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0A5C53] sm:text-sm">
+                Field Impact in Focus
               </div>
-              <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-                Ready for your local chapter
+              <h2 className="font-display text-3xl font-extrabold leading-[1.08] tracking-tight text-[#0B0F10] sm:text-5xl">
+                From local drives to{" "}
+                <span className="font-serif font-medium italic text-[#0A5C53]">lasting proof</span>
               </h2>
             </div>
 
-            <div className="flex items-center gap-3">
-              {events.length > 0 && nearbyTotalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold tabular-nums text-muted-foreground">
-                    {safeNearbyPage + 1}/{nearbyTotalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={() => setNearbyPage((p) => (p - 1 + nearbyTotalPages) % nearbyTotalPages)}
-                    aria-label="Previous nearby events page"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={() => setNearbyPage((p) => (p + 1) % nearbyTotalPages)}
-                    aria-label="Next nearby events page"
-                  >
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              )}
+            {/* Transparent 3:2 anchor window letting the shared stage paint straight through */}
+            <div
+              data-photo-dissolve-anchor=""
+              className="relative flex aspect-[3/2] w-full max-w-[min(92vw,760px)] items-center justify-center sm:max-h-[46vh]"
+            >
+              <img
+                src="/images/ngo-field-impact.jpg"
+                alt="Volunteers collaborating together during a community field drive"
+                className={`pointer-events-none h-full w-full rounded-xl object-cover ${
+                  reducedMotion ? "rounded-2xl shadow-2xl" : "scale-[1.012] transition-opacity duration-75"
+                }`}
+                style={
+                  reducedMotion
+                    ? undefined
+                    : { opacity: "var(--dissolve-img-opacity, 1)" }
+                }
+              />
+            </div>
+
+            <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
+              <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/90 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
+                18,450+ verified hours · 120+ NGO chapters · 340+ neighborhood drives
+              </p>
               <Link
                 to="/nearby"
-                className="btn-tactile inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-bold text-foreground hover:border-teal-500/50 hover:bg-muted"
+                data-cursor="Explore"
+                className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-[#0B0F10] bg-[#0B0F10] px-5 text-sm font-bold text-[#F5F7F7] shadow-md transition hover:border-[#0A5C53] hover:bg-[#0A5C53] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5C53]"
               >
-                <Compass className="h-3.5 w-3.5 text-ember-500" />
-                <span>Open Interactive Map</span>
+                <span>Explore Nearby Drives</span>
+                <ArrowUpRight className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
               </Link>
             </div>
           </div>
-
-          {events.length > 0 ? (
-            <div className="gs-reveal mt-10 grid gap-5 md:grid-cols-3">
-              {visibleNearbyEvents.map((ev) => (
-                <SpotlightCard
-                  key={ev.id}
-                  theme={theme}
-                  spotlightColor={theme === "dark" ? "#2dd4bf" : "#0f766e"}
-                  intensity={theme === "dark" ? 0.16 : 0.12}
-                  className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <CauseBadge cause={ev.cause} size="sm" />
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-ember-600 dark:text-ember-400">
-                        <Users className="h-3.5 w-3.5" /> {formatIndianNumber(ev.open_spots)} open
-                      </span>
-                    </div>
-                    <h3 className="mt-4 line-clamp-2 text-lg font-bold text-foreground [overflow-wrap:anywhere]">
-                      {ev.title}
-                    </h3>
-                    <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                      <span className="truncate">
-                        {ev.city} · {formatIndianDate(ev.start_at)}
-                      </span>
-                    </div>
-                    <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-                      {ev.description}
-                    </p>
-                  </div>
-
-                  <div className="mt-6 flex items-center justify-between border-t border-border pt-4">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(ev.required_skills || []).slice(0, 2).map((sk) => (
-                        <Badge key={sk} variant="outline" size="sm">
-                          {sk.replace(/_/g, " ")}
-                        </Badge>
-                      ))}
-                    </div>
-                    <Link
-                      to={`/events/${ev.id}`}
-                      className="text-xs font-bold text-teal-700 hover:text-ember-600 hover:underline dark:text-teal-300"
-                    >
-                      View Shifts →
-                    </Link>
-                  </div>
-                </SpotlightCard>
-              ))}
-            </div>
-          ) : (
-            <div className="gs-reveal mt-10 grid gap-5 md:grid-cols-3">
-              {[
-                {
-                  tag: "GPS Radius Search",
-                  title: "Find drives 5–50 km away",
-                  desc: "Use live location or any city pincode to discover vetted neighborhood drives.",
-                  to: "/nearby"
-                },
-                {
-                  tag: "Cause Filters",
-                  title: "Match skills & shifts",
-                  desc: "Filter open drives across healthcare, education, relief logistics, and climate.",
-                  to: "/events"
-                },
-                {
-                  tag: "Verified Onboarding",
-                  title: "Apply once to join the field",
-                  desc: "Submit skills and availability once to unlock shift bookings and offline QR passes.",
-                  to: "/register"
-                }
-              ].map((card) => (
-                <SpotlightCard
-                  key={card.title}
-                  theme={theme}
-                  spotlightColor={theme === "dark" ? "#fb923c" : "#0f766e"}
-                  intensity={theme === "dark" ? 0.16 : 0.12}
-                  className="flex flex-col justify-between rounded-3xl border border-border !bg-card p-6 !shadow-sm"
-                >
-                  <div>
-                    <Badge
-                      variant="secondary"
-                      className="bg-teal-100 text-teal-900 dark:bg-teal-950/60 dark:text-teal-200"
-                    >
-                      {card.tag}
-                    </Badge>
-                    <h3 className="mt-4 text-lg font-bold text-foreground">{card.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{card.desc}</p>
-                  </div>
-                  <div className="mt-6 border-t border-border pt-4">
-                    <Link
-                      to={card.to}
-                      className="text-xs font-bold text-ember-600 hover:underline dark:text-ember-400"
-                    >
-                      {card.tag} →
-                    </Link>
-                  </div>
-                </SpotlightCard>
-              ))}
-            </div>
-          )}
         </section>
+        <ShutterTransition variant="band" className="border-t border-[#0B0F10]/15" />
 
-        {/* 6. STACKED EDITORIAL TESTIMONIAL CARDS (01 / 06 .. 06 / 06) */}
-        <section id="voices" className="border-t border-border bg-muted/30 px-4 py-20 sm:px-8 sm:py-24">
-          <div className="mx-auto max-w-5xl">
-            <div className="gs-reveal mb-10 flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.2em] text-foreground">
-                  <span className="h-2.5 w-2.5 bg-ember-500" />
-                  <span>04 · Voices From The Field</span>
-                </div>
-                <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-                  Volunteers &amp; NGO Coordinators
-                </h2>
-              </div>
-              <span className="font-mono text-xs font-bold tabular-nums text-muted-foreground">
-                01 — 0{EDITORIAL_TESTIMONIALS.length}
-              </span>
-            </div>
-
-            <div className="space-y-6">
-              {EDITORIAL_TESTIMONIALS.map((item, idx) => (
-                <article
-                  key={item.name}
-                  className="testimonial-editorial-card rounded-3xl border border-border bg-card p-7 shadow-md sm:p-10"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
-                    <span>{item.chapter}</span>
-                    <span className="font-mono tabular-nums">
-                      {String(idx + 1).padStart(2, "0")} /{" "}
-                      {String(EDITORIAL_TESTIMONIALS.length).padStart(2, "0")}
-                    </span>
-                  </div>
-
-                  <div className="mt-5 font-mono text-3xl font-black tracking-tighter text-ember-500">
-                    //
-                  </div>
-
-                  <h3 className="mt-3 text-2xl font-extrabold leading-snug tracking-tight text-foreground sm:text-3xl">
-                    {item.leadBefore}
-                    <span className="text-ember-500 dark:text-ember-400">{item.highlight}</span>
-                    {item.leadAfter}
-                  </h3>
-
-                  <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    {item.quote}
-                  </p>
-
-                  <div className="mt-6 flex items-center gap-3 pt-2 text-xs">
-                    <span className="h-px w-8 bg-ember-500" />
-                    <span className="font-bold text-foreground">{item.name}</span>
-                    <span className="text-muted-foreground">{item.role}</span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 7. PARTNER NGO COALITION — DUAL OPPOSING SCROLL-SCRUBBED TRACKS */}
+        {/* 5. VERIFIED IMPACT COUNTERS SECTION */}
         <section
-          aria-label="Partner NGO coalition"
-          className="partner-logo-wall overflow-hidden border-t border-border bg-background py-16 sm:py-20"
+          id="impact-section"
+          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-24 sm:px-8"
         >
-          <div className="mx-auto mb-8 max-w-7xl px-4 sm:px-8">
-            <div className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-muted-foreground">
-              Partner NGO Coalition · Sample Network
-            </div>
-          </div>
-
-          {reducedMotion ? (
-            <Marquee pauseOnHover repeat={2} className="[&_div]:!animate-none justify-center px-4">
-              {PARTNER_NGOS.map((ngo) => (
-                <div
-                  key={ngo.name}
-                  className="flex h-28 w-64 flex-col justify-center rounded-2xl border border-border bg-card px-6 shadow-sm"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-700 font-mono text-xs font-bold text-white">
-                      {ngo.code}
-                    </span>
-                    <span className="font-bold text-foreground">{ngo.name}</span>
-                  </div>
-                  <span className="mt-1.5 text-xs text-ember-600 dark:text-ember-400">{ngo.sector}</span>
+          <div className="mx-auto max-w-7xl space-y-12">
+            <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
+              <div className="space-y-4 lg:col-span-7">
+                <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#F28C28]">
+                  Audited Civic Outcomes
                 </div>
-              ))}
-            </Marquee>
-          ) : (
-            <div className="space-y-4">
-              <div className="partner-wall-track-a flex w-max gap-4 px-4">
-                {[...PARTNER_NGOS, ...PARTNER_NGOS].map((ngo, idx) => (
-                  <div
-                    key={`a-${ngo.name}-${idx}`}
-                    className="flex h-28 min-w-[230px] flex-col justify-center rounded-2xl border border-border bg-card px-6 shadow-sm sm:h-32 sm:min-w-[270px]"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 font-mono text-xs font-bold text-white">
-                        {ngo.code}
-                      </span>
-                      <span className="truncate text-sm font-extrabold text-foreground sm:text-base">
-                        {ngo.name}
-                      </span>
-                    </div>
-                    <span className="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ember-600 dark:text-ember-400">
-                      {ngo.sector}
-                    </span>
-                  </div>
-                ))}
+                <RevealText
+                  as="h2"
+                  tokens={[
+                    { text: "Numbers backed by" },
+                    { text: "real attendance logs", highlight: true }
+                  ]}
+                  className="font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#F5F7F7] sm:text-5xl"
+                />
               </div>
-
-              <div className="partner-wall-track-b flex w-max gap-4 px-4">
-                {[...PARTNER_NGOS.slice().reverse(), ...PARTNER_NGOS.slice().reverse()].map((ngo, idx) => (
-                  <div
-                    key={`b-${ngo.name}-${idx}`}
-                    className="flex h-28 min-w-[230px] flex-col justify-center rounded-2xl border border-border bg-card px-6 shadow-sm sm:h-32 sm:min-w-[270px]"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ember-500 font-mono text-xs font-bold text-white">
-                        {ngo.code}
-                      </span>
-                      <span className="truncate text-sm font-extrabold text-foreground sm:text-base">
-                        {ngo.name}
-                      </span>
-                    </div>
-                    <span className="mt-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300">
-                      {ngo.sector}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* 8. EDITORIAL 3-COLUMN ACTION BAND */}
-        <section className="border-t border-border bg-background px-4 py-14 sm:px-8 sm:py-16">
-          <div className="mx-auto grid max-w-7xl gap-8 sm:grid-cols-3">
-            <div>
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-                <span className="h-2 w-2 bg-ember-500" />
-                <span>Start Volunteering</span>
-              </div>
-              <Link
-                to="/register"
-                className="mt-3 inline-flex items-center gap-2 text-xl font-extrabold text-foreground transition-colors hover:text-ember-600 dark:hover:text-ember-400 sm:text-2xl"
-              >
-                <span>Join a drive</span>
-                <ArrowUpRight className="h-5 w-5" />
-              </Link>
+              <p className="text-base leading-relaxed text-[#C6D2D4] lg:col-span-5">
+                Every hour shown on volunteer profiles and NGO board reports is calculated directly from verified check-in and check-out records.
+              </p>
             </div>
 
-            <div>
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-                <span className="h-2 w-2 bg-ember-500" />
-                <span>Find Chapters</span>
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="seva-wipe-card rounded-3xl border border-white/15 bg-[#11171A] p-8">
+                <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#9CA8AA]">
+                  Verified Service Hours
+                </div>
+                <div className="mt-4 font-display text-4xl font-extrabold text-[#3FBFAD]">
+                  <Counter value={18450} suffix="+" />
+                </div>
               </div>
-              <div className="mt-3 text-xl font-extrabold text-foreground sm:text-2xl">
-                Pan-India · 8 Cities
-              </div>
-              <div className="mt-1 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>Live volunteer dispatch active</span>
-              </div>
-            </div>
 
-            <div>
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-                <span className="h-2 w-2 bg-ember-500" />
-                <span>Connect</span>
+              <div className="seva-wipe-card rounded-3xl border border-white/15 bg-[#11171A] p-8">
+                <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#9CA8AA]">
+                  Active NGO Chapters
+                </div>
+                <div className="mt-4 font-display text-4xl font-extrabold text-[#F5F7F7]">
+                  <Counter value={120} suffix="+" />
+                </div>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-5 text-lg font-extrabold text-foreground sm:text-xl">
-                <a
-                  href="mailto:hello@sevaconnect.org"
-                  className="inline-flex items-center gap-1 hover:text-teal-700 dark:hover:text-teal-300"
-                >
-                  <span>Email</span>
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
-                <a
-                  href="tel:+911140892400"
-                  className="inline-flex items-center gap-1 hover:text-ember-600 dark:hover:text-ember-400"
-                >
-                  <span>Helpline</span>
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
+
+              <div className="seva-wipe-card rounded-3xl border border-white/15 bg-[#11171A] p-8">
+                <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#9CA8AA]">
+                  Neighborhood Drives
+                </div>
+                <div className="mt-4 font-display text-4xl font-extrabold text-[#F28C28]">
+                  <Counter value={340} suffix="+" />
+                </div>
+              </div>
+
+              <div className="seva-wipe-card rounded-3xl border border-white/15 bg-[#11171A] p-8">
+                <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#9CA8AA]">
+                  On-Time Shift Accuracy
+                </div>
+                <div className="mt-4 font-display text-4xl font-extrabold text-[#3FBFAD]">
+                  <Counter value={99} suffix="%" />
+                </div>
               </div>
             </div>
           </div>
         </section>
+
+        {/* 5. VOICES — DRAGGABLE HORIZONTAL CAROUSEL */}
+        <section
+          id="voices-section"
+          className="relative border-t border-white/10 bg-[#0B0F10]/90 px-4 py-24 sm:px-8"
+        >
+          <div className="mx-auto max-w-7xl space-y-10">
+            <div className="max-w-3xl space-y-4">
+              <div className="text-sm font-semibold uppercase tracking-[0.08em] text-[#3FBFAD]">
+                Community &amp; Partner Voices
+              </div>
+              <RevealText
+                as="h2"
+                tokens={[
+                  { text: "Trusted by organizers and" },
+                  { text: "neighborhood volunteers", highlight: true }
+                ]}
+                className="font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#F5F7F7] sm:text-5xl"
+              />
+            </div>
+
+            <VoicesCarousel />
+          </div>
+        </section>
+
+        {/* 6. CLOSING FLUTED-GLASS CTA BAND */}
+        <PeachFlutedCtaBand />
       </main>
 
-      {/* 9. FOOTER + BACK TO TOP */}
-      <footer className="border-t border-border bg-teal-950 px-4 py-12 text-slate-100 sm:px-8">
+      {/* 7. CLEAN FOOTER WITH GENEROUS DOCK CLEARANCE */}
+      <footer className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-28 pt-12 text-[#D2DCDE] sm:px-8">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
-          <div>
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-teal-300">
-              <HeartHandshake className="h-4 w-4 text-ember-400" />
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-[#3FBFAD]">
+              <ShieldCheck className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
               <span>SevaConnect</span>
             </div>
-            <p className="mt-2 max-w-md text-sm text-slate-200">
-              Empowering local NGO chapters and field volunteers with reliable shift coordination and verified hours.
+            <p className="max-w-md text-sm text-[#9CA8AA]">
+              Connecting NGOs and local volunteers with clear shift scheduling and verified service hours.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 text-xs text-slate-200">
-            <Link to="/privacy" className="hover:text-white hover:underline">
+          <div className="flex flex-wrap items-center gap-6 text-sm">
+            <Link to="/privacy" className="hover:text-[#3FBFAD] hover:underline">
               Privacy Policy
             </Link>
-            <Link to="/terms" className="hover:text-white hover:underline">
+            <Link to="/terms" className="hover:text-[#3FBFAD] hover:underline">
               Terms of Service
             </Link>
-            <a
-              href="mailto:hello@sevaconnect.org"
-              className="inline-flex items-center gap-1.5 hover:text-white hover:underline"
-            >
-              <Mail className="h-3.5 w-3.5 text-teal-300" /> hello@sevaconnect.org
+            <a href="mailto:hello@sevaconnect.org" className="inline-flex items-center gap-1.5 hover:text-[#3FBFAD]">
+              <Mail className="h-4 w-4 text-[#3FBFAD]" aria-hidden="true" />
+              <span>hello@sevaconnect.org</span>
             </a>
-            <a
-              href="tel:+911140892400"
-              className="inline-flex items-center gap-1.5 hover:text-white hover:underline"
-            >
-              <Phone className="h-3.5 w-3.5 text-ember-400" /> +91 (011) 4089-2400
+            <a href="tel:+911140892400" className="inline-flex items-center gap-1.5 hover:text-[#F28C28]">
+              <Phone className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
+              <span>+91 (011) 4089-2400</span>
             </a>
-            <ShieldCheck className="h-4 w-4 text-teal-400" aria-hidden="true" />
             <button
               type="button"
               onClick={() => smoothScrollTo(0)}
-              className="inline-flex items-center gap-2 rounded-full border border-white/25 px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-white transition hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.04] px-4 py-2 text-sm font-semibold text-[#F5F7F7] transition hover:border-[#3FBFAD] hover:text-[#3FBFAD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
             >
               <span>Back to Top</span>
-              <ArrowUp className="h-3.5 w-3.5" />
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
       </footer>
 
-      {/* 10. KEEP SCROLLING TO THE NEXT PAGE */}
-      <KeepScrollingNextPage nextPath="/nearby" labelEn="nearby map" />
+      <FloatingDock />
     </div>
   );
 }
@@ -1568,7 +939,9 @@ function LandingPageContent() {
 export function LandingPage() {
   return (
     <SmoothScrollProvider>
-      <LandingPageContent />
+      <WebGLStageProvider>
+        <LandingPageContent />
+      </WebGLStageProvider>
     </SmoothScrollProvider>
   );
 }

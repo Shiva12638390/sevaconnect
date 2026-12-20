@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -14,6 +14,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
+import { AuthLenisStage } from "../../components/auth/AuthLenisStage";
 import { AnimatedCard, PageTransition } from "../../components/motion/MotionPrimitives";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { Button } from "../../components/ui/button";
@@ -21,11 +22,20 @@ import { Card, CardContent } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { useAuth } from "../../contexts/AuthContext";
-import { validateEmail, validateQrPin } from "../../lib/validation";
+import { useToast } from "../../components/ui/ToastProvider";
+import {
+  loginSchema,
+  qrLoginSchema,
+  validateEmail,
+  validateQrPin,
+  VALIDATION_LIMITS,
+  zodToValidationResult
+} from "../../lib/schemas";
 
 export function LoginPage() {
   const { t } = useTranslation();
   const { login, loginWithGoogle, loginWithQr } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
@@ -53,11 +63,16 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [passwordSubmitTried, setPasswordSubmitTried] = useState(false);
+  const [qrSubmitTried, setQrSubmitTried] = useState(false);
 
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotMsg, setForgotMsg] = useState("");
   const [forgotErr, setForgotErr] = useState("");
+
+  const loginCheck = zodToValidationResult(loginSchema, { email, password });
+  const qrCheck = zodToValidationResult(qrLoginSchema, { qrToken, qrPin });
 
   const redirectByRole = (role: string) => {
     if (role === "admin") navigate("/admin");
@@ -68,22 +83,20 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const nextErrors: Record<string, string> = {};
-    const emailErr = validateEmail(email);
-    if (emailErr) nextErrors.email = emailErr;
-    if (!password) nextErrors.password = "Password is required.";
-    setFieldErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) {
-      setError(nextErrors.email || nextErrors.password);
+    setPasswordSubmitTried(true);
+    setFieldErrors(loginCheck.errors);
+    if (!loginCheck.valid) {
       return;
     }
 
     setSubmitting(true);
     try {
       const user = await login(email.trim(), password);
+      toast({ message: `Welcome back, ${user.full_name}!`, tone: "success" });
       redirectByRole(user.role);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Sign in failed.");
+      const msg = err instanceof ApiError ? err.message : "Sign in failed. Please check your details and try again.";
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -92,22 +105,20 @@ export function LoginPage() {
   const handleQrSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const nextErrors: Record<string, string> = {};
-    if (!qrToken.trim()) nextErrors.qrToken = "Scan or paste your volunteer QR code first.";
-    const pinErr = validateQrPin(qrPin);
-    if (pinErr) nextErrors.qrPin = pinErr;
-    setFieldErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) {
-      setError(nextErrors.qrToken || nextErrors.qrPin);
+    setQrSubmitTried(true);
+    setFieldErrors(qrCheck.errors);
+    if (!qrCheck.valid) {
       return;
     }
 
     setSubmitting(true);
     try {
       const user = await loginWithQr(qrToken.trim(), qrPin.trim());
+      toast({ message: `Signed in via QR as ${user.full_name}`, tone: "success" });
       redirectByRole(user.role);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "QR login failed.");
+      const msg = err instanceof ApiError ? err.message : "QR sign-in failed. Please verify your QR pass and PIN.";
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -128,8 +139,11 @@ export function LoginPage() {
         body: JSON.stringify({ email: forgotEmail.trim() })
       });
       setForgotMsg(res.message);
+      toast({ message: res.message, tone: "success" });
     } catch (err) {
-      setForgotErr(err instanceof ApiError ? err.message : "Could not process request.");
+      const msg = err instanceof ApiError ? err.message : "Could not process request.";
+      setForgotErr(msg);
+      toast({ message: msg, tone: "error" });
     }
   };
 
@@ -221,331 +235,420 @@ export function LoginPage() {
   }, [isGoogleConfigured, rawGoogleClientId]);
 
   return (
-    <PageTransition>
-      <div className="mx-auto grid w-full min-w-0 max-w-5xl items-start gap-8 py-4 sm:py-8 lg:grid-cols-12 lg:items-center">
+    <AuthLenisStage>
+      <PageTransition>
+        <div className="relative mx-auto grid w-full min-w-0 max-w-5xl items-start gap-8 py-6 sm:py-10 lg:grid-cols-12 lg:items-center">
+          {/* Single subtle brand glow behind sign-in card */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-6 top-12 -z-10 h-72 w-72 rounded-full bg-[#3FBFAD]/12 blur-3xl lg:right-24"
+          />
+
         {/* Left Brand Context Panel */}
-        <AnimatedCard className="hidden space-y-6 rounded-3xl border border-border bg-gradient-to-br from-teal-950 via-teal-900 to-[#0a1d21] p-8 text-white shadow-lg lg:col-span-5 lg:block">
-          <div className="inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-950/60 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-200">
-            <ShieldCheck className="h-3.5 w-3.5 text-ember-400" aria-hidden="true" />
-            <span>Field-Ready Portal</span>
+        <AnimatedCard className="hidden space-y-6 rounded-3xl border border-border bg-gradient-to-br from-[#07181c] via-[#0b2328] to-[#0B0F10] p-8 text-[#F5F7F7] shadow-lg lg:col-span-5 lg:block">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#3FBFAD]/40 bg-[#0B0F10]/70 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-[#3FBFAD]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#F28C28]" aria-hidden="true" />
+            <span>Volunteer &amp; Coordinator Access</span>
           </div>
 
           <div>
-            <h2 className="text-2xl font-extrabold tracking-tight">
+            <h2 className="text-2xl font-extrabold tracking-tight text-white">
               Coordinate shifts, verify hours, and serve locally.
             </h2>
-            <p className="mt-2.5 text-sm leading-relaxed text-teal-100/80">
-              Sign in with your SevaConnect credentials or scan your offline Volunteer QR ID with your 6-digit PIN at any drive site.
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-200">
+              Sign in with your SevaConnect credentials or verify with your Volunteer ID badge and 6-digit security PIN.
             </p>
           </div>
 
-          <ul className="space-y-3 border-t border-white/15 pt-5 text-xs text-teal-50/90">
+          <ul className="space-y-3 border-t border-white/15 pt-5 text-sm text-slate-100">
             <li className="flex items-start gap-2.5">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ember-400" aria-hidden="true" />
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#F28C28]" aria-hidden="true" />
               <span>Discover vetted NGO initiatives within 5–50 km of your pincode.</span>
             </li>
             <li className="flex items-start gap-2.5">
-              <QrCode className="mt-0.5 h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
-              <span>Offline-cached QR badges with Argon2id PIN protection.</span>
+              <QrCode className="mt-0.5 h-4 w-4 shrink-0 text-[#3FBFAD]" aria-hidden="true" />
+              <span>Offline-ready digital ID badges with PIN security.</span>
             </li>
             <li className="flex items-start gap-2.5">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
-              <span>Verified service certificates and transparent attendance logs.</span>
+              <span>Verified service hours and clean PDF certificates.</span>
             </li>
           </ul>
         </AnimatedCard>
 
         {/* Right Auth Card */}
-        <Card className="mx-auto w-full max-w-md lg:col-span-7">
-          <CardContent className="p-5 sm:p-7">
-            <div className="mb-6 min-w-0 text-center">
-              <img
-                src="/logo.svg"
-                alt="SevaConnect"
-                className="mx-auto mb-3 h-12 w-12 rounded-xl shadow-sm"
-              />
-              <h1 className="text-xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
-                {t("auth.loginTitle")}
-              </h1>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-                {t("auth.loginSubtitle")}
-              </p>
-            </div>
-
-            {error && (
-              <div
-                role="alert"
-                className="mb-4 flex min-w-0 items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
-              >
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{error}</span>
+        <div className="mx-auto w-full max-w-md lg:col-span-7">
+          <Card className="w-full border-border/90 shadow-xl">
+            <CardContent className="p-6 sm:p-8">
+              <div className="mb-6 min-w-0 text-center">
+                <img
+                  src="/logo.svg"
+                  alt="SevaConnect"
+                  className="mx-auto mb-3 h-12 w-12 rounded-xl shadow-sm"
+                />
+                <h1 className="text-xl font-extrabold tracking-tight text-foreground [overflow-wrap:anywhere] sm:text-2xl">
+                  Sign in to SevaConnect
+                </h1>
+                <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                  Access your shifts, attendance check-in, and verified impact records.
+                </p>
               </div>
-            )}
 
-            <div
-              role="tablist"
-              aria-label="Sign in method"
-              className="mb-5 grid min-w-0 grid-cols-2 gap-1 rounded-xl bg-muted p-1 text-xs font-semibold"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "password"}
-                onClick={() => {
-                  setMode("password");
-                  setError("");
-                  setFieldErrors({});
-                }}
-                className={`relative min-h-[40px] min-w-0 truncate rounded-lg px-2 py-2 transition-colors ${
-                  mode === "password"
-                    ? "text-white"
-                    : "text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
-                }`}
-              >
-                {mode === "password" && (
-                  <motion.span
-                    layoutId={reducedMotion ? undefined : "loginMethodTabIndicator"}
-                    transition={{ type: "spring", stiffness: 400, damping: 34 }}
-                    className="absolute inset-0 rounded-lg bg-teal-700 shadow-sm"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">Email &amp; Password</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "qr"}
-                onClick={() => {
-                  setMode("qr");
-                  setError("");
-                  setFieldErrors({});
-                }}
-                className={`relative inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 truncate rounded-lg px-2 py-2 transition-colors ${
-                  mode === "qr"
-                    ? "text-white"
-                    : "text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
-                }`}
-              >
-                {mode === "qr" && (
-                  <motion.span
-                    layoutId={reducedMotion ? undefined : "loginMethodTabIndicator"}
-                    transition={{ type: "spring", stiffness: 400, damping: 34 }}
-                    className="absolute inset-0 rounded-lg bg-teal-700 shadow-sm"
-                    aria-hidden="true"
-                  />
-                )}
-                <QrCode className="relative z-10 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="relative z-10 truncate">QR + PIN</span>
-              </button>
-            </div>
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-4 flex min-w-0 items-start gap-2 rounded-xl border border-rose-400/50 bg-rose-50 p-3 text-xs font-medium text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-100"
+                >
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{error}</span>
+                </div>
+              )}
 
-            {mode === "password" ? (
-              <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
-                <div className="min-w-0">
-                  <Label htmlFor={emailId} requiredMark>
-                    {t("auth.email")}
-                  </Label>
-                  <div className="relative min-w-0">
-                    <Mail
+              <div
+                role="tablist"
+                aria-label="Sign in method"
+                className="mb-5 grid min-w-0 grid-cols-2 gap-1 rounded-xl border border-border/70 bg-muted p-1 text-xs font-bold"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "password"}
+                  onClick={() => {
+                    setMode("password");
+                    setError("");
+                    setFieldErrors({});
+                    setPasswordSubmitTried(false);
+                    setQrSubmitTried(false);
+                  }}
+                  className={`relative min-h-[42px] min-w-0 truncate rounded-lg px-2 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] ${
+                    mode === "password"
+                      ? "text-white dark:text-[#06201C]"
+                      : "text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
+                  }`}
+                >
+                  {mode === "password" && (
+                    <motion.span
+                      layoutId={reducedMotion ? undefined : "loginMethodTabIndicator"}
+                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-lg bg-[#0A5C53] shadow-sm dark:bg-[#3FBFAD]"
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground sm:top-2.5"
                     />
+                  )}
+                  <span className="relative z-10">Email &amp; Password</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "qr"}
+                  onClick={() => {
+                    setMode("qr");
+                    setError("");
+                    setFieldErrors({});
+                    setPasswordSubmitTried(false);
+                    setQrSubmitTried(false);
+                  }}
+                  className={`relative inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1.5 truncate rounded-lg px-2 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] ${
+                    mode === "qr"
+                      ? "text-white dark:text-[#06201C]"
+                      : "text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
+                  }`}
+                >
+                  {mode === "qr" && (
+                    <motion.span
+                      layoutId={reducedMotion ? undefined : "loginMethodTabIndicator"}
+                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-lg bg-[#0A5C53] shadow-sm dark:bg-[#3FBFAD]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <QrCode className="relative z-10 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="relative z-10 truncate">QR + PIN</span>
+                </button>
+              </div>
+
+              <AnimatePresence mode="wait">
+                {mode === "password" ? (
+                  <motion.form
+                    key="password-tab-panel"
+                    initial={reducedMotion ? undefined : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reducedMotion ? undefined : { opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    onSubmit={handleSubmit}
+                    noValidate
+                    className="min-w-0 space-y-4"
+                  >
+                    <div className="min-w-0">
+                      <Label htmlFor={emailId} requiredMark>
+                        {t("auth.email")}
+                      </Label>
+                      <div className="relative min-w-0">
+                        <Mail
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground sm:top-2.5"
+                        />
+                        <Input
+                          id={emailId}
+                          type="email"
+                          autoComplete="email"
+                          spellCheck={false}
+                          required
+                          error={Boolean(fieldErrors.email)}
+                          value={email}
+                          onChange={(e) => {
+                            setEmail(e.target.value);
+                            if (fieldErrors.email || passwordSubmitTried) {
+                              setFieldErrors((p) => ({ ...p, email: validateEmail(e.target.value) || "" }));
+                            }
+                          }}
+                          onBlur={() => {
+                            if (email.trim() || passwordSubmitTried) {
+                              setFieldErrors((p) => ({ ...p, email: validateEmail(email) || "" }));
+                            }
+                          }}
+                          placeholder="you@example.org"
+                          className="pl-9 focus-visible:ring-[#3FBFAD]"
+                        />
+                      </div>
+                      {fieldErrors.email && (
+                        <p className="mt-1.5 text-xs font-medium text-destructive">{fieldErrors.email}</p>
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="mb-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <Label htmlFor={passwordId} requiredMark className="mb-0">
+                          {t("auth.password")}
+                        </Label>
+                        <button
+                          type="button"
+                          onClick={() => setForgotOpen((o) => !o)}
+                          className="max-w-full shrink-0 text-right text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD]"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
+                      <div className="relative min-w-0">
+                        <KeyRound
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground sm:top-2.5"
+                        />
+                        <Input
+                          id={passwordId}
+                          type={showPassword ? "text" : "password"}
+                          autoComplete="current-password"
+                          required
+                          error={Boolean(fieldErrors.password)}
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            if (fieldErrors.password || passwordSubmitTried) {
+                              setFieldErrors((p) => ({ ...p, password: e.target.value ? "" : "Password is required." }));
+                            }
+                          }}
+                          onBlur={() => {
+                            if (passwordSubmitTried) {
+                              setFieldErrors((p) => ({ ...p, password: password ? "" : "Password is required." }));
+                            }
+                          }}
+                          className="pl-9 pr-11 focus-visible:ring-[#3FBFAD]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          className="absolute right-1.5 top-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] sm:top-0.5"
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {fieldErrors.password && (
+                        <p className="mt-1.5 text-xs font-medium text-destructive">{fieldErrors.password}</p>
+                      )}
+                    </div>
+
+                    <Button
+                      type="submit"
+                      loading={submitting}
+                      disabled={submitting || (passwordSubmitTried && !loginCheck.valid)}
+                      className="w-full"
+                      size="lg"
+                    >
+                      Sign in
+                    </Button>
+                  </motion.form>
+                ) : (
+                  <motion.form
+                    key="qr-tab-panel"
+                    initial={reducedMotion ? undefined : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reducedMotion ? undefined : { opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    onSubmit={handleQrSubmit}
+                    noValidate
+                    className="min-w-0 space-y-4"
+                  >
+                    <QrScannerBox
+                      title="Scan or Upload Volunteer ID QR"
+                      onScan={(tok) => {
+                        setQrToken(tok);
+                        setFieldErrors((p) => ({ ...p, qrToken: "" }));
+                      }}
+                    />
+                    {qrToken && (
+                      <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 [overflow-wrap:anywhere] dark:bg-emerald-950/50 dark:text-emerald-200">
+                        QR captured. Enter your 6-digit PIN below.
+                      </div>
+                    )}
+                    {fieldErrors.qrToken && (
+                      <p className="text-xs font-medium text-destructive">{fieldErrors.qrToken}</p>
+                    )}
+
+                    <div className="min-w-0">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <Label htmlFor={qrPinId} requiredMark className="mb-0">
+                          Security PIN (6–12 digits)
+                        </Label>
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {qrPin.length}/{VALIDATION_LIMITS.pinMax}
+                        </span>
+                      </div>
+                      <div className="relative min-w-0">
+                        <Input
+                          id={qrPinId}
+                          type={showQrPin ? "text" : "password"}
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={VALIDATION_LIMITS.pinMax}
+                          required
+                          error={Boolean(fieldErrors.qrPin)}
+                          value={qrPin}
+                          onChange={(e) => {
+                            setQrPin(e.target.value);
+                            if (fieldErrors.qrPin || qrSubmitTried) {
+                              setFieldErrors((p) => ({ ...p, qrPin: validateQrPin(e.target.value) || "" }));
+                            }
+                          }}
+                          onBlur={() => {
+                            if (qrPin.trim() || qrSubmitTried) {
+                              setFieldErrors((p) => ({ ...p, qrPin: validateQrPin(qrPin) || "" }));
+                            }
+                          }}
+                          placeholder="Enter 6-digit PIN"
+                          className="pr-11 focus-visible:ring-[#3FBFAD]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowQrPin((v) => !v)}
+                          aria-label={showQrPin ? "Hide PIN" : "Show PIN"}
+                          className="absolute right-1.5 top-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] sm:top-0.5"
+                        >
+                          {showQrPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {fieldErrors.qrPin && (
+                        <p className="mt-1.5 text-xs font-medium text-destructive">{fieldErrors.qrPin}</p>
+                      )}
+                    </div>
+
+                    <Button
+                      type="submit"
+                      loading={submitting}
+                      disabled={submitting || (qrSubmitTried && !qrCheck.valid)}
+                      className="w-full"
+                      size="lg"
+                    >
+                      Verify QR &amp; Sign in
+                    </Button>
+                  </motion.form>
+                )}
+              </AnimatePresence>
+
+              {forgotOpen && (
+                <form
+                  onSubmit={handleForgot}
+                  noValidate
+                  className="mt-4 min-w-0 rounded-2xl border border-border bg-muted/50 p-3.5"
+                >
+                  <Label htmlFor={forgotEmailId} requiredMark className="text-xs">
+                    Reset password via email
+                  </Label>
+                  <div className="flex min-w-0 flex-wrap gap-2 sm:flex-nowrap">
                     <Input
-                      id={emailId}
+                      id={forgotEmailId}
                       type="email"
                       autoComplete="email"
                       spellCheck={false}
                       required
-                      error={Boolean(fieldErrors.email)}
-                      value={email}
+                      error={Boolean(forgotErr)}
+                      value={forgotEmail}
                       onChange={(e) => {
-                        setEmail(e.target.value);
-                        if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: validateEmail(e.target.value) || "" }));
+                        setForgotEmail(e.target.value);
+                        setForgotErr("");
                       }}
-                      onBlur={() => setFieldErrors((p) => ({ ...p, email: validateEmail(email) || "" }))}
-                      placeholder="you@example.org"
-                      className="pl-9"
+                      placeholder="Enter your email"
+                      className="min-w-0 flex-1 focus-visible:ring-[#3FBFAD]"
                     />
+                    <Button type="submit" size="sm" className="h-10 shrink-0 rounded-xl px-4">
+                      Send link
+                    </Button>
                   </div>
-                  {fieldErrors.email && (
-                    <p className="mt-1 text-[11px] font-medium text-destructive">{fieldErrors.email}</p>
+                  {forgotErr && <p className="mt-1.5 text-xs font-medium text-destructive">{forgotErr}</p>}
+                  {forgotMsg && (
+                    <p aria-live="polite" className="mt-2 text-xs text-primary [overflow-wrap:anywhere]">
+                      {forgotMsg}
+                    </p>
                   )}
-                </div>
+                </form>
+              )}
 
-                <div className="min-w-0">
-                  <div className="mb-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                    <Label htmlFor={passwordId} requiredMark className="mb-0">
-                      {t("auth.password")}
-                    </Label>
-                    <button
-                      type="button"
-                      onClick={() => setForgotOpen((o) => !o)}
-                      className="max-w-full shrink-0 text-right text-xs font-semibold text-primary hover:underline"
-                    >
-                      {t("auth.forgotPassword")}
-                    </button>
+              {isGoogleConfigured && (
+                <div
+                  className={
+                    googleBtnReady
+                      ? "mt-4 flex w-full min-w-0 flex-col items-center gap-3 overflow-hidden"
+                      : "pointer-events-none h-0 overflow-hidden opacity-0"
+                  }
+                  aria-hidden={!googleBtnReady}
+                >
+                  <div className="flex w-full items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    <span className="h-px flex-1 bg-border" />
+                    <span>or</span>
+                    <span className="h-px flex-1 bg-border" />
                   </div>
-                  <div className="relative min-w-0">
-                    <KeyRound
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground sm:top-2.5"
-                    />
-                    <Input
-                      id={passwordId}
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
-                      required
-                      error={Boolean(fieldErrors.password)}
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: e.target.value ? "" : "Password is required." }));
-                      }}
-                      onBlur={() =>
-                        setFieldErrors((p) => ({ ...p, password: password ? "" : "Password is required." }))
-                      }
-                      className="pl-9 pr-11"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-1.5 top-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground sm:top-0.5"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {fieldErrors.password && (
-                    <p className="mt-1 text-[11px] font-medium text-destructive">{fieldErrors.password}</p>
-                  )}
-                </div>
-
-                <Button type="submit" loading={submitting} className="w-full" size="lg">
-                  {t("auth.signIn")}
-                </Button>
-              </form>
-            ) : (
-              <form onSubmit={handleQrSubmit} noValidate className="min-w-0 space-y-4">
-                <QrScannerBox
-                  title="Scan or Upload Volunteer ID QR"
-                  onScan={(tok) => {
-                    setQrToken(tok);
-                    setFieldErrors((p) => ({ ...p, qrToken: "" }));
-                  }}
-                />
-                {qrToken && (
-                  <div className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-900 [overflow-wrap:anywhere] dark:bg-emerald-950/50 dark:text-emerald-200">
-                    QR captured! Enter your 6+ digit QR PIN below.
-                  </div>
-                )}
-                {fieldErrors.qrToken && (
-                  <p className="text-[11px] font-medium text-destructive">{fieldErrors.qrToken}</p>
-                )}
-
-                <div className="min-w-0">
-                  <Label htmlFor={qrPinId} requiredMark>
-                    QR Security PIN (6–12 digits)
-                  </Label>
-                  <div className="relative min-w-0">
-                    <Input
-                      id={qrPinId}
-                      type={showQrPin ? "text" : "password"}
-                      inputMode="numeric"
-                      autoComplete="off"
-                      required
-                      error={Boolean(fieldErrors.qrPin)}
-                      value={qrPin}
-                      onChange={(e) => {
-                        setQrPin(e.target.value);
-                        if (fieldErrors.qrPin) setFieldErrors((p) => ({ ...p, qrPin: "" }));
-                      }}
-                      placeholder="Enter 6-digit PIN"
-                      className="pr-11"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowQrPin((v) => !v)}
-                      aria-label={showQrPin ? "Hide QR PIN" : "Show QR PIN"}
-                      className="absolute right-1.5 top-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground sm:top-0.5"
-                    >
-                      {showQrPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {fieldErrors.qrPin && (
-                    <p className="mt-1 text-[11px] font-medium text-destructive">{fieldErrors.qrPin}</p>
-                  )}
-                </div>
-
-                <Button type="submit" loading={submitting} disabled={!qrToken} className="w-full" size="lg">
-                  Verify QR &amp; Sign In
-                </Button>
-              </form>
-            )}
-
-            {forgotOpen && (
-              <form
-                onSubmit={handleForgot}
-                noValidate
-                className="mt-4 min-w-0 rounded-2xl border border-border bg-muted/50 p-3.5"
-              >
-                <Label htmlFor={forgotEmailId}>Reset Password</Label>
-                <div className="flex min-w-0 flex-wrap gap-2 sm:flex-nowrap">
-                  <Input
-                    id={forgotEmailId}
-                    type="email"
-                    autoComplete="email"
-                    spellCheck={false}
-                    required
-                    error={Boolean(forgotErr)}
-                    value={forgotEmail}
-                    onChange={(e) => {
-                      setForgotEmail(e.target.value);
-                      setForgotErr("");
-                    }}
-                    placeholder="Enter your email"
-                    className="min-w-0 flex-1"
+                  <div
+                    ref={googleBtnRef}
+                    style={{ colorScheme: "light" }}
+                    className="flex min-h-[40px] w-full max-w-[320px] items-center justify-center rounded-full border border-slate-300 bg-white text-[#1F1F1F] shadow-sm"
                   />
-                  <Button type="submit" size="sm" className="h-10 shrink-0 rounded-xl px-4">
-                    Send
-                  </Button>
                 </div>
-                {forgotErr && <p className="mt-1.5 text-xs text-destructive">{forgotErr}</p>}
-                {forgotMsg && (
-                  <p aria-live="polite" className="mt-2 text-xs text-primary [overflow-wrap:anywhere]">
-                    {forgotMsg}
-                  </p>
-                )}
-              </form>
-            )}
+              )}
 
-            {isGoogleConfigured && (
-              <div
-                className={
-                  googleBtnReady
-                    ? "mt-4 flex w-full min-w-0 flex-col items-center gap-2 overflow-hidden"
-                    : "pointer-events-none h-0 overflow-hidden opacity-0"
-                }
-                aria-hidden={!googleBtnReady}
-              >
-                <div className="flex w-full items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <span className="h-px flex-1 bg-border" />
-                  <span>or</span>
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-                <div ref={googleBtnRef} className="max-w-full" />
-              </div>
-            )}
+              <p className="mt-6 text-center text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                New volunteer?{" "}
+                <Link to="/register" className="font-semibold text-primary hover:underline">
+                  Apply to volunteer
+                </Link>
+              </p>
+            </CardContent>
+          </Card>
 
-            <p className="mt-5 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
-              {t("auth.noAccount")}{" "}
-              <Link to="/register" className="font-semibold text-primary hover:underline">
-                {t("auth.registerCta")}
-              </Link>
-            </p>
-          </CardContent>
-        </Card>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <span>Need help signing in?</span>
+            <button
+              type="button"
+              onClick={() => setForgotOpen(true)}
+              className="font-medium text-foreground/85 hover:text-primary hover:underline"
+            >
+              Reset password
+            </button>
+            <Link to="/nearby" className="font-medium text-foreground/85 hover:text-primary hover:underline">
+              Browse nearby opportunities
+            </Link>
+          </div>
+        </div>
       </div>
     </PageTransition>
+    </AuthLenisStage>
   );
 }

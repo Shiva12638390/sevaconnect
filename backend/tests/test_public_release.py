@@ -396,7 +396,7 @@ async def test_coordinator_google_provisioning_role_switcher_and_event_assignmen
     assert demote_back.json()["role"] == "volunteer"
 
     # Admin can assign coordinator to event and cannot assign a plain volunteer
-    ev_list = await client.get("/api/events", headers=admin_hdrs)
+    ev_list = await client.get("/api/events?bucket=upcoming", headers=admin_hdrs)
     ev_id = ev_list.json()["items"][0]["id"]
     bad_assign = await client.put(
         f"/api/events/{ev_id}",
@@ -431,8 +431,8 @@ async def test_coordinator_roll_call_and_manual_attendance_scoping(client, test_
                 "title": "Yamuna Cleanliness Drive",
                 "description": "Coordinator roll-call attendance test mission.",
                 "cause": "Environment",
-                "start_at": (now - timedelta(hours=2)).isoformat(),
-                "end_at": (now + timedelta(hours=2)).isoformat(),
+                "start_at": (now + timedelta(minutes=1)).isoformat(),
+                "end_at": (now + timedelta(hours=4)).isoformat(),
                 "address": "ITO Ghat",
                 "city": "New Delhi",
                 "volunteers_needed": 10,
@@ -441,6 +441,10 @@ async def test_coordinator_roll_call_and_manual_attendance_scoping(client, test_
             headers=auth_headers(admin["access_token"]),
         )
     ).json()
+    await test_db.events.update_one(
+        {"_id": ObjectId(delhi_ev["id"])},
+        {"$set": {"start_at": now - timedelta(hours=6), "end_at": now + timedelta(hours=2)}},
+    )
 
     # Unassigned coordinator is strictly blocked (403) from marking attendance on Delhi event
     denied = await client.post(
@@ -496,14 +500,14 @@ async def test_coordinator_roll_call_and_manual_attendance_scoping(client, test_
     assert pres.json()["attendance"]["approval_status"] == "approved"
     assert pres.json()["attendance"]["duration_hours"] == 3.5
 
-    # Assigned coordinator submits auto-approved manual entry for Rohan
+    # Assigned coordinator submits auto-approved manual entry for Rohan (non-overlapping with present slot)
     manual_staff = await client.post(
         "/api/attendance/manual",
         json={
             "event_id": delhi_ev["id"],
             "volunteer_id": rohan["user"]["id"],
-            "check_in_at": (now - timedelta(hours=3)).isoformat(),
-            "check_out_at": (now - timedelta(hours=1)).isoformat(),
+            "check_in_at": (now - timedelta(hours=5, minutes=45)).isoformat(),
+            "check_out_at": (now - timedelta(hours=3, minutes=45)).isoformat(),
             "notes": "Coordinator verified morning setup",
             "auto_approve": True,
         },

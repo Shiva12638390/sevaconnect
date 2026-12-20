@@ -33,7 +33,7 @@ async def test_pydantic_validation_parity_and_rejections(client):
     )
     assert bad_prof.status_code == 422
 
-    for bad_name in ("MR-ʂʜιναsнαηкαr", "प्रिया Sharma", "P", "X" * 51):
+    for bad_name in ("MR-ʂʜιναsнαηкαr", "प्रिया Sharma", "P", "X" * 61):
         bad_name_res = await client.put(
             "/api/volunteers/me",
             json={"full_name": bad_name},
@@ -71,7 +71,7 @@ async def test_pydantic_validation_parity_and_rejections(client):
 
     bad_addr = await client.put(
         "/api/volunteers/me",
-        json={"address": "A" * 121},
+        json={"address": "A" * 201},
         headers=auth_headers(priya["access_token"]),
     )
     assert bad_addr.status_code == 422

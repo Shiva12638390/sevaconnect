@@ -1,11 +1,11 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
-const RouteTransitionOverlay = lazy(() =>
-  import("./components/motion/RouteTransitionOverlay").then((m) => ({
-    default: m.RouteTransitionOverlay
-  }))
-);
+import {
+  RouteTransitionOverlay,
+  RouteTransitionProvider,
+  useDisplayLocation
+} from "./components/motion/RouteTransitionOverlay";
 const ServiceWorkerToast = lazy(() =>
   import("./components/shared/ServiceWorkerToast").then((m) => ({
     default: m.ServiceWorkerToast
@@ -14,6 +14,7 @@ const ServiceWorkerToast = lazy(() =>
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import { ToastProvider } from "./components/ui/ToastProvider";
 import { UserRole } from "./types";
 
 const DashboardMotionShell = lazy(() =>
@@ -22,26 +23,44 @@ const DashboardMotionShell = lazy(() =>
   }))
 );
 
+const loadLandingPage = () => import("./pages/public/LandingPage");
+const loadLoginPage = () => import("./pages/auth/LoginPage");
+const loadRegisterPage = () => import("./pages/auth/RegisterPage");
+const loadResetPasswordPage = () => import("./pages/auth/ResetPasswordPage");
+const loadNearbyEventsPage = () => import("./pages/volunteer/NearbyEventsPage");
+const loadEventsPage = () => import("./pages/volunteer/EventsPage");
+const loadEventDetailPage = () => import("./pages/volunteer/EventDetailPage");
+
+function preloadPublicRoute(pathname: string) {
+  if (pathname === "/" || pathname === "/welcome") void loadLandingPage();
+  else if (pathname === "/login") void loadLoginPage();
+  else if (pathname === "/register") void loadRegisterPage();
+  else if (pathname === "/reset-password") void loadResetPasswordPage();
+  else if (pathname === "/nearby") void loadNearbyEventsPage();
+  else if (pathname === "/events") void loadEventsPage();
+  else if (pathname.startsWith("/events/")) void loadEventDetailPage();
+}
+
 const LandingPage = lazy(() =>
-  import("./pages/public/LandingPage").then((m) => ({ default: m.LandingPage }))
+  loadLandingPage().then((m) => ({ default: m.LandingPage }))
 );
 const LoginPage = lazy(() =>
-  import("./pages/auth/LoginPage").then((m) => ({ default: m.LoginPage }))
+  loadLoginPage().then((m) => ({ default: m.LoginPage }))
 );
 const RegisterPage = lazy(() =>
-  import("./pages/auth/RegisterPage").then((m) => ({ default: m.RegisterPage }))
+  loadRegisterPage().then((m) => ({ default: m.RegisterPage }))
 );
 const ResetPasswordPage = lazy(() =>
-  import("./pages/auth/ResetPasswordPage").then((m) => ({ default: m.ResetPasswordPage }))
+  loadResetPasswordPage().then((m) => ({ default: m.ResetPasswordPage }))
 );
 const NearbyEventsPage = lazy(() =>
-  import("./pages/volunteer/NearbyEventsPage").then((m) => ({ default: m.NearbyEventsPage }))
+  loadNearbyEventsPage().then((m) => ({ default: m.NearbyEventsPage }))
 );
 const EventsPage = lazy(() =>
-  import("./pages/volunteer/EventsPage").then((m) => ({ default: m.EventsPage }))
+  loadEventsPage().then((m) => ({ default: m.EventsPage }))
 );
 const EventDetailPage = lazy(() =>
-  import("./pages/volunteer/EventDetailPage").then((m) => ({ default: m.EventDetailPage }))
+  loadEventDetailPage().then((m) => ({ default: m.EventDetailPage }))
 );
 const VolunteerDashboardPage = lazy(() =>
   import("./pages/volunteer/VolunteerDashboardPage").then((m) => ({
@@ -144,11 +163,48 @@ function ProtectedRoute({
   return <>{children}</>;
 }
 
+const PUBLIC_ROUTE_PATHS = new Set([
+  "/",
+  "/welcome",
+  "/login",
+  "/register",
+  "/reset-password",
+  "/nearby",
+  "/events",
+  "/privacy",
+  "/terms"
+]);
+
+function isPublicRoutePath(pathname: string): boolean {
+  return PUBLIC_ROUTE_PATHS.has(pathname) || pathname.startsWith("/events/");
+}
+
+const WORKSPACE_ROUTE_PREFIXES = [
+  "/dashboard",
+  "/my-qr",
+  "/attendance",
+  "/scanner",
+  "/reports",
+  "/communications",
+  "/badges",
+  "/analytics",
+  "/shifts",
+  "/profile",
+  "/coordinator",
+  "/admin"
+];
+
+function isWorkspaceRoutePath(pathname: string): boolean {
+  return WORKSPACE_ROUTE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
 function AppRoutes() {
-  const location = useLocation();
+  const location = useDisplayLocation();
   const { user } = useAuth();
-  const isLandingRoute =
-    !user && (location.pathname === "/" || location.pathname === "/welcome");
+  const useWorkspaceMotion =
+    Boolean(user) && !isPublicRoutePath(location.pathname) && isWorkspaceRoutePath(location.pathname);
 
   const routeElements = (
     <Routes location={location}>
@@ -292,12 +348,12 @@ function AppRoutes() {
   return (
     <ErrorBoundary>
       <Suspense fallback={<RouteLoader />}>
-        {isLandingRoute ? (
-          routeElements
-        ) : (
+        {useWorkspaceMotion ? (
           <DashboardMotionShell locationKey={location.pathname}>
             {routeElements}
           </DashboardMotionShell>
+        ) : (
+          routeElements
         )}
       </Suspense>
     </ErrorBoundary>
@@ -307,17 +363,21 @@ function AppRoutes() {
 export function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Suspense fallback={null}>
-            <RouteTransitionOverlay />
-            <ServiceWorkerToast />
-          </Suspense>
-          <AppShell>
-            <AppRoutes />
-          </AppShell>
-        </BrowserRouter>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <RouteTransitionProvider onRouteStart={preloadPublicRoute}>
+              <AppShell>
+                <AppRoutes />
+              </AppShell>
+              <RouteTransitionOverlay />
+              <Suspense fallback={null}>
+                <ServiceWorkerToast />
+              </Suspense>
+            </RouteTransitionProvider>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
     </ThemeProvider>
   );
 }

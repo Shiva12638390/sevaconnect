@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 
 export const buttonVariants = cva(
-  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-semibold outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-60 hover:-translate-y-0.5 active:scale-[0.97]",
+  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-semibold outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-100 disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:border-white/15 dark:disabled:bg-white/10 dark:disabled:text-slate-400 hover:-translate-y-0.5 active:scale-[0.97]",
   {
     defaultVariants: {
       size: "default",
@@ -23,7 +23,7 @@ export const buttonVariants = cva(
       },
       variant: {
         default:
-          "border-teal-700 bg-teal-700 text-white shadow-sm hover:bg-teal-800 dark:border-teal-600 dark:bg-teal-700 dark:text-white dark:hover:bg-teal-800",
+          "border-[#0A5C53] bg-[#0A5C53] text-white shadow-sm hover:bg-[#084741] dark:border-[#3FBFAD] dark:bg-[#3FBFAD] dark:text-[#06201C] dark:hover:bg-[#52D1BF]",
         destructive:
           "border-rose-700 bg-rose-700 text-white shadow-sm hover:bg-rose-800 dark:border-rose-600 dark:bg-rose-700 dark:text-white dark:hover:bg-rose-800",
         ghost: "border-transparent text-foreground hover:bg-muted",

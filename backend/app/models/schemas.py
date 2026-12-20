@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import re
 from typing import Any, Literal
 import unicodedata
@@ -6,16 +6,20 @@ from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.services.security import PIN_PATTERN, validate_password_strength
+from app.services.time_service import ensure_utc, utcnow
 
 UserRole = Literal["admin", "coordinator", "volunteer"]
 UserStatus = Literal["pending", "approved", "rejected", "suspended"]
 BackgroundCheckStatus = Literal["not_required", "pending", "in_progress", "cleared", "flagged"]
-EventStatus = Literal["open", "full", "completed", "cancelled"]
+EventStatus = Literal["draft", "open", "full", "completed", "cancelled"]
 ApplicationStatus = Literal["pending", "approved", "rejected", "withdrawn"]
 LanguageCode = Literal["en", "hi"]
 
 INDIAN_PINCODE_RE = re.compile(r"^[1-9]\d{5}$")
 PHONE_ALLOWED_RE = re.compile(r"^[+\d\s\-()]+$")
+_SCRIPT_BLOCK_RE = re.compile(r"<\s*script\b[^>]*>.*?<\s*/\s*script\s*>", re.IGNORECASE | re.DOTALL)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_DANGEROUS_URI_PREFIX_RE = re.compile(r"(?:javascript\s*:|vbscript\s*:|data\s*:\s*text/html)", re.IGNORECASE)
 ALLOWED_EMERGENCY_RELATIONS = {
     "parent": "Parent",
     "spouse": "Spouse",
@@ -25,10 +29,21 @@ ALLOWED_EMERGENCY_RELATIONS = {
 }
 
 FULL_NAME_MIN = 2
-FULL_NAME_MAX = 50
+FULL_NAME_MAX = 60
 CITY_MIN = 2
 CITY_MAX = 40
-ADDRESS_MAX = 120
+ADDRESS_MAX = 200
+HOUSE_BUILDING_MAX = 80
+STREET_MAX = 100
+AREA_MAX = 100
+LANDMARK_MAX = 100
+STATE_MAX = 60
+EVENT_TITLE_MIN = 3
+EVENT_TITLE_MAX = 100
+EVENT_DESC_MIN = 10
+EVENT_DESC_MAX = 1000
+EVENT_VOLUNTEERS_MAX = 10000
+MAX_SHIFT_HOURS = 48
 MAX_SKILL_ITEMS = 10
 MAX_SKILL_LEN = 30
 MAX_LANGUAGE_ITEMS = 10
@@ -36,12 +51,30 @@ MAX_LANGUAGE_LEN = 30
 
 
 def _ensure_utc(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return ensure_utc(dt)
 
 
 def _clean_text(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value or "")
-    return re.sub(r"\s+", " ", normalized).strip()
+    # Strip null bytes and non-whitespace control characters while preserving tabs/newlines for collapsing.
+    no_ctrl = "".join(ch for ch in normalized if ch in ("\t", "\n", "\r") or unicodedata.category(ch) != "Cc")
+    no_script = _SCRIPT_BLOCK_RE.sub(" ", no_ctrl)
+    no_tags = _HTML_TAG_RE.sub(" ", no_script)
+    no_dangerous_uri = _DANGEROUS_URI_PREFIX_RE.sub("", no_tags)
+    return re.sub(r"\s+", " ", no_dangerous_uri).strip()
+
+
+def _compose_structured_address(
+    house_building: str = "",
+    street: str = "",
+    area: str = "",
+    landmark: str = "",
+) -> str:
+    parts = [_clean_text(p) for p in (house_building, street, area, landmark)]
+    non_empty = [p for p in parts if p]
+    if not non_empty:
+        return ""
+    return ", ".join(non_empty)[:ADDRESS_MAX].strip(" ,")
 
 
 def _detect_allowed_script(ch: str) -> str | None:
@@ -270,6 +303,11 @@ class RegisterRequest(BaseModel):
     availability: AvailabilityConfig = Field(default_factory=AvailabilityConfig)
     emergency_contact: EmergencyContact = Field(default_factory=EmergencyContact)
     address: str = Field(default="", max_length=ADDRESS_MAX)
+    house_building: str = Field(default="", max_length=HOUSE_BUILDING_MAX)
+    street: str = Field(default="", max_length=STREET_MAX)
+    area: str = Field(default="", max_length=AREA_MAX)
+    landmark: str = Field(default="", max_length=LANDMARK_MAX)
+    state: str = Field(default="", max_length=STATE_MAX)
     city: str = Field(default="", max_length=CITY_MAX)
     pincode: str = Field(default="", max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
@@ -315,6 +353,31 @@ class RegisterRequest(BaseModel):
     def clean_address(cls, v: str) -> str:
         return _validate_optional_text(v, "Address", 0, ADDRESS_MAX, allow_empty=True) or ""
 
+    @field_validator("house_building")
+    @classmethod
+    def clean_house_building(cls, v: str) -> str:
+        return _validate_optional_text(v, "House/Building", 0, HOUSE_BUILDING_MAX, allow_empty=True) or ""
+
+    @field_validator("street")
+    @classmethod
+    def clean_street(cls, v: str) -> str:
+        return _validate_optional_text(v, "Street", 0, STREET_MAX, allow_empty=True) or ""
+
+    @field_validator("area")
+    @classmethod
+    def clean_area(cls, v: str) -> str:
+        return _validate_optional_text(v, "Area", 0, AREA_MAX, allow_empty=True) or ""
+
+    @field_validator("landmark")
+    @classmethod
+    def clean_landmark(cls, v: str) -> str:
+        return _validate_optional_text(v, "Landmark", 0, LANDMARK_MAX, allow_empty=True) or ""
+
+    @field_validator("state")
+    @classmethod
+    def clean_state(cls, v: str) -> str:
+        return _validate_optional_text(v, "State", 0, STATE_MAX, allow_empty=True) or ""
+
     @field_validator("pincode")
     @classmethod
     def check_pincode(cls, v: str) -> str:
@@ -333,6 +396,10 @@ class RegisterRequest(BaseModel):
     @model_validator(mode="after")
     def check_coords(self) -> "RegisterRequest":
         _validate_coord_pair(self.lat, self.lng)
+        if not self.address:
+            composed = _compose_structured_address(self.house_building, self.street, self.area, self.landmark)
+            if composed:
+                self.address = composed
         return self
 
 
@@ -419,6 +486,11 @@ class VolunteerProfileUpdate(BaseModel):
     availability: AvailabilityConfig | None = None
     emergency_contact: EmergencyContact | None = None
     address: str | None = Field(default=None, max_length=ADDRESS_MAX)
+    house_building: str | None = Field(default=None, max_length=HOUSE_BUILDING_MAX)
+    street: str | None = Field(default=None, max_length=STREET_MAX)
+    area: str | None = Field(default=None, max_length=AREA_MAX)
+    landmark: str | None = Field(default=None, max_length=LANDMARK_MAX)
+    state: str | None = Field(default=None, max_length=STATE_MAX)
     city: str | None = Field(default=None, max_length=CITY_MAX)
     pincode: str | None = Field(default=None, max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
@@ -447,6 +519,31 @@ class VolunteerProfileUpdate(BaseModel):
     def clean_optional_address(cls, v: str | None) -> str | None:
         return _validate_optional_text(v, "Address", 0, ADDRESS_MAX, allow_empty=True)
 
+    @field_validator("house_building")
+    @classmethod
+    def clean_optional_house_building(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "House/Building", 0, HOUSE_BUILDING_MAX, allow_empty=True)
+
+    @field_validator("street")
+    @classmethod
+    def clean_optional_street(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Street", 0, STREET_MAX, allow_empty=True)
+
+    @field_validator("area")
+    @classmethod
+    def clean_optional_area(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Area", 0, AREA_MAX, allow_empty=True)
+
+    @field_validator("landmark")
+    @classmethod
+    def clean_optional_landmark(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Landmark", 0, LANDMARK_MAX, allow_empty=True)
+
+    @field_validator("state")
+    @classmethod
+    def clean_optional_state(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "State", 0, STATE_MAX, allow_empty=True)
+
     @field_validator("city")
     @classmethod
     def check_city(cls, v: str | None) -> str | None:
@@ -470,6 +567,15 @@ class VolunteerProfileUpdate(BaseModel):
     @model_validator(mode="after")
     def check_coords(self) -> "VolunteerProfileUpdate":
         _validate_coord_pair(self.lat, self.lng)
+        if not self.address:
+            composed = _compose_structured_address(
+                self.house_building or "",
+                self.street or "",
+                self.area or "",
+                self.landmark or "",
+            )
+            if composed:
+                self.address = composed
         return self
 
 
@@ -515,12 +621,17 @@ class CoordinatorProvisionRequest(BaseModel):
 
 # ---------------- Events & Shifts Schemas ----------------
 class EventCreate(BaseModel):
-    title: str = Field(min_length=3, max_length=160)
-    description: str = Field(min_length=10, max_length=4000)
+    title: str = Field(min_length=EVENT_TITLE_MIN, max_length=EVENT_TITLE_MAX)
+    description: str = Field(min_length=EVENT_DESC_MIN, max_length=EVENT_DESC_MAX)
     cause: str = Field(min_length=2, max_length=80)
     start_at: datetime
     end_at: datetime
-    address: str = Field(min_length=3, max_length=ADDRESS_MAX)
+    address: str = Field(default="", max_length=ADDRESS_MAX)
+    house_building: str = Field(default="", max_length=HOUSE_BUILDING_MAX)
+    street: str = Field(default="", max_length=STREET_MAX)
+    area: str = Field(default="", max_length=AREA_MAX)
+    landmark: str = Field(default="", max_length=LANDMARK_MAX)
+    state: str = Field(default="", max_length=STATE_MAX)
     city: str = Field(min_length=CITY_MIN, max_length=CITY_MAX)
     pincode: str = Field(default="", max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
@@ -528,18 +639,19 @@ class EventCreate(BaseModel):
     geofence_radius_m: int = Field(default=250, ge=50, le=5000)
     require_geofence: bool = False
     required_skills: list[str] = Field(default_factory=list)
-    volunteers_needed: int = Field(ge=1, le=5000)
+    volunteers_needed: int = Field(ge=1, le=EVENT_VOLUNTEERS_MAX)
     coordinator_ids: list[str] = Field(default_factory=list)
+    status: Literal["draft", "open"] = "open"
 
     @field_validator("title")
     @classmethod
     def check_title(cls, v: str) -> str:
-        return _validate_required_text(v, "Event title", 3, 160)
+        return _validate_required_text(v, "Event title", EVENT_TITLE_MIN, EVENT_TITLE_MAX)
 
     @field_validator("description")
     @classmethod
     def check_description(cls, v: str) -> str:
-        return _validate_required_text(v, "Event description", 10, 4000)
+        return _validate_required_text(v, "Event description", EVENT_DESC_MIN, EVENT_DESC_MAX)
 
     @field_validator("cause")
     @classmethod
@@ -549,7 +661,32 @@ class EventCreate(BaseModel):
     @field_validator("address")
     @classmethod
     def check_address(cls, v: str) -> str:
-        return _validate_required_text(v, "Address", 3, ADDRESS_MAX)
+        return _validate_optional_text(v, "Address", 0, ADDRESS_MAX, allow_empty=True) or ""
+
+    @field_validator("house_building")
+    @classmethod
+    def clean_house_building(cls, v: str) -> str:
+        return _validate_optional_text(v, "House/Building", 0, HOUSE_BUILDING_MAX, allow_empty=True) or ""
+
+    @field_validator("street")
+    @classmethod
+    def clean_street(cls, v: str) -> str:
+        return _validate_optional_text(v, "Street", 0, STREET_MAX, allow_empty=True) or ""
+
+    @field_validator("area")
+    @classmethod
+    def clean_area(cls, v: str) -> str:
+        return _validate_optional_text(v, "Area", 0, AREA_MAX, allow_empty=True) or ""
+
+    @field_validator("landmark")
+    @classmethod
+    def clean_landmark(cls, v: str) -> str:
+        return _validate_optional_text(v, "Landmark", 0, LANDMARK_MAX, allow_empty=True) or ""
+
+    @field_validator("state")
+    @classmethod
+    def clean_state(cls, v: str) -> str:
+        return _validate_optional_text(v, "State", 0, STATE_MAX, allow_empty=True) or ""
 
     @field_validator("city")
     @classmethod
@@ -569,18 +706,37 @@ class EventCreate(BaseModel):
     @model_validator(mode="after")
     def check_schedule_and_coords(self) -> "EventCreate":
         _validate_coord_pair(self.lat, self.lng)
-        if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+        if not self.address:
+            composed = _compose_structured_address(self.house_building, self.street, self.area, self.landmark)
+            if composed:
+                self.address = composed
+        if len(self.address) < 3:
+            raise ValueError("Address must be at least 3 characters.")
+
+        now = utcnow()
+        start_utc = _ensure_utc(self.start_at)
+        end_utc = _ensure_utc(self.end_at)
+        if start_utc < now - timedelta(minutes=5):
+            raise ValueError("Event start time cannot be in the past.")
+        if end_utc <= now:
+            raise ValueError("Event end time must be in the future.")
+        if end_utc <= start_utc:
             raise ValueError("Event end time must be after start time.")
         return self
 
 
 class EventUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=3, max_length=160)
-    description: str | None = Field(default=None, min_length=10, max_length=4000)
+    title: str | None = Field(default=None, min_length=EVENT_TITLE_MIN, max_length=EVENT_TITLE_MAX)
+    description: str | None = Field(default=None, min_length=EVENT_DESC_MIN, max_length=EVENT_DESC_MAX)
     cause: str | None = Field(default=None, min_length=2, max_length=80)
     start_at: datetime | None = None
     end_at: datetime | None = None
-    address: str | None = Field(default=None, min_length=3, max_length=ADDRESS_MAX)
+    address: str | None = Field(default=None, max_length=ADDRESS_MAX)
+    house_building: str | None = Field(default=None, max_length=HOUSE_BUILDING_MAX)
+    street: str | None = Field(default=None, max_length=STREET_MAX)
+    area: str | None = Field(default=None, max_length=AREA_MAX)
+    landmark: str | None = Field(default=None, max_length=LANDMARK_MAX)
+    state: str | None = Field(default=None, max_length=STATE_MAX)
     city: str | None = Field(default=None, min_length=CITY_MIN, max_length=CITY_MAX)
     pincode: str | None = Field(default=None, max_length=20)
     lat: float | None = Field(default=None, ge=-90, le=90)
@@ -588,18 +744,18 @@ class EventUpdate(BaseModel):
     geofence_radius_m: int | None = Field(default=None, ge=50, le=5000)
     require_geofence: bool | None = None
     required_skills: list[str] | None = None
-    volunteers_needed: int | None = Field(default=None, ge=1, le=5000)
+    volunteers_needed: int | None = Field(default=None, ge=1, le=EVENT_VOLUNTEERS_MAX)
     coordinator_ids: list[str] | None = None
 
     @field_validator("title")
     @classmethod
     def check_title(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "Event title", 3, 160)
+        return _validate_optional_text(v, "Event title", EVENT_TITLE_MIN, EVENT_TITLE_MAX)
 
     @field_validator("description")
     @classmethod
     def check_description(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "Event description", 10, 4000)
+        return _validate_optional_text(v, "Event description", EVENT_DESC_MIN, EVENT_DESC_MAX)
 
     @field_validator("cause")
     @classmethod
@@ -609,7 +765,32 @@ class EventUpdate(BaseModel):
     @field_validator("address")
     @classmethod
     def check_address(cls, v: str | None) -> str | None:
-        return _validate_optional_text(v, "Address", 3, ADDRESS_MAX)
+        return _validate_optional_text(v, "Address", 0, ADDRESS_MAX, allow_empty=True)
+
+    @field_validator("house_building")
+    @classmethod
+    def clean_house_building(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "House/Building", 0, HOUSE_BUILDING_MAX, allow_empty=True)
+
+    @field_validator("street")
+    @classmethod
+    def clean_street(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Street", 0, STREET_MAX, allow_empty=True)
+
+    @field_validator("area")
+    @classmethod
+    def clean_area(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Area", 0, AREA_MAX, allow_empty=True)
+
+    @field_validator("landmark")
+    @classmethod
+    def clean_landmark(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "Landmark", 0, LANDMARK_MAX, allow_empty=True)
+
+    @field_validator("state")
+    @classmethod
+    def clean_state(cls, v: str | None) -> str | None:
+        return _validate_optional_text(v, "State", 0, STATE_MAX, allow_empty=True)
 
     @field_validator("city")
     @classmethod
@@ -629,6 +810,20 @@ class EventUpdate(BaseModel):
     @model_validator(mode="after")
     def check_schedule_and_coords(self) -> "EventUpdate":
         _validate_coord_pair(self.lat, self.lng)
+        composed = _compose_structured_address(
+            self.house_building or "",
+            self.street or "",
+            self.area or "",
+            self.landmark or "",
+        )
+        if self.address == "":
+            if composed:
+                self.address = composed
+        elif self.address is None and composed and len(composed) >= 3:
+            self.address = composed
+        if self.address is not None and len(self.address) < 3:
+            raise ValueError("Address must be at least 3 characters.")
+
         if self.start_at is not None and self.end_at is not None:
             if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
                 raise ValueError("Event end time must be after start time.")
@@ -664,8 +859,11 @@ class ShiftCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_times(self) -> "ShiftCreate":
-        if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+        delta = (_ensure_utc(self.end_at) - _ensure_utc(self.start_at)).total_seconds()
+        if delta <= 0:
             raise ValueError("Shift end time must be after start time.")
+        if delta > MAX_SHIFT_HOURS * 3600:
+            raise ValueError(f"Shift duration cannot exceed {MAX_SHIFT_HOURS} hours.")
         return self
 
 
@@ -695,8 +893,11 @@ class ShiftUpdate(BaseModel):
     @model_validator(mode="after")
     def check_times(self) -> "ShiftUpdate":
         if self.start_at is not None and self.end_at is not None:
-            if _ensure_utc(self.end_at) <= _ensure_utc(self.start_at):
+            delta = (_ensure_utc(self.end_at) - _ensure_utc(self.start_at)).total_seconds()
+            if delta <= 0:
                 raise ValueError("Shift end time must be after start time.")
+            if delta > MAX_SHIFT_HOURS * 3600:
+                raise ValueError(f"Shift duration cannot exceed {MAX_SHIFT_HOURS} hours.")
         return self
 
 
@@ -811,7 +1012,7 @@ class ManualAttendanceRequest(BaseModel):
 
     @model_validator(mode="after")
     def check_duration(self) -> "ManualAttendanceRequest":
-        now_limit = datetime.now(timezone.utc) + timedelta(minutes=2)
+        now_limit = utcnow() + timedelta(minutes=2)
         in_utc = _ensure_utc(self.check_in_at)
         out_utc = _ensure_utc(self.check_out_at)
         if in_utc > now_limit or out_utc > now_limit:
@@ -819,8 +1020,8 @@ class ManualAttendanceRequest(BaseModel):
         delta = (out_utc - in_utc).total_seconds()
         if delta <= 0:
             raise ValueError("Check-out time must be after check-in time.")
-        if delta > 48 * 3600:
-            raise ValueError("Attendance shift duration cannot exceed 48 hours.")
+        if delta > MAX_SHIFT_HOURS * 3600:
+            raise ValueError(f"Attendance shift duration cannot exceed {MAX_SHIFT_HOURS} hours.")
         return self
 
 
@@ -840,7 +1041,7 @@ class StaffAttendanceActionRequest(BaseModel):
 
 
 class AttendanceApprovalRequest(BaseModel):
-    approval_status: Literal["approved", "adjusted", "rejected"]
+    approval_status: Literal["approved", "adjusted", "rejected", "incomplete"]
     adjusted_hours: float | None = Field(default=None, ge=0.0, le=48.0)
     notes: str = Field(default="", max_length=500)
 
@@ -848,6 +1049,19 @@ class AttendanceApprovalRequest(BaseModel):
     @classmethod
     def clean_notes(cls, v: str) -> str:
         return _clean_text(v)
+
+    @model_validator(mode="after")
+    def check_adjusted_notes(self) -> "AttendanceApprovalRequest":
+        if self.approval_status == "adjusted" and len(self.notes) < 3:
+            raise ValueError("A non-empty audit note of at least 3 characters is required when adjusting hours.")
+        return self
+
+
+class GeofencePingRequest(BaseModel):
+    event_id: str = Field(min_length=1)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy_m: float = Field(default=0.0, ge=0, le=10000)
 
 
 # ---------------- Phase 4 Schemas ----------------
@@ -969,6 +1183,12 @@ def serialize_user(doc: dict, *, include_private_doc_meta: bool = True) -> dict:
     lng = coords[0] if coords and len(coords) == 2 else None
     id_doc = doc.get("id_document")
     avatar = doc.get("photo_file")
+    house_building = doc.get("house_building", "")
+    street = doc.get("street", "")
+    area = doc.get("area", "")
+    landmark = doc.get("landmark", "")
+    state = doc.get("state", "")
+    address = doc.get("address", "") or _compose_structured_address(house_building, street, area, landmark)
     out = {
         "id": oid_str(doc.get("_id")),
         "email": doc.get("email"),
@@ -983,7 +1203,12 @@ def serialize_user(doc: dict, *, include_private_doc_meta: bool = True) -> dict:
         "languages": doc.get("languages", []),
         "availability": doc.get("availability", {"days": [], "slots": []}),
         "emergency_contact": doc.get("emergency_contact", {"name": "", "relation": "", "phone": ""}),
-        "address": doc.get("address", ""),
+        "address": address,
+        "house_building": house_building,
+        "street": street,
+        "area": area,
+        "landmark": landmark,
+        "state": state,
         "city": doc.get("city", ""),
         "pincode": doc.get("pincode", ""),
         "lat": lat,
@@ -998,49 +1223,84 @@ def serialize_user(doc: dict, *, include_private_doc_meta: bool = True) -> dict:
         "total_verified_hours": doc.get("total_verified_hours", 0.0),
         "events_completed": doc.get("events_completed", 0),
         "badges": doc.get("badges", []),
-        "created_at": doc.get("created_at"),
-        "updated_at": doc.get("updated_at"),
+        "created_at": ensure_utc(doc.get("created_at")),
+        "updated_at": ensure_utc(doc.get("updated_at")),
     }
     if include_private_doc_meta and id_doc:
         out["id_document_meta"] = {
             "original_name": id_doc.get("original_name"),
             "mime_type": id_doc.get("mime_type"),
             "size_bytes": id_doc.get("size_bytes"),
-            "uploaded_at": id_doc.get("uploaded_at"),
+            "uploaded_at": ensure_utc(id_doc.get("uploaded_at")),
         }
     return out
 
 
-def serialize_event(doc: dict, *, distance_km: float | None = None) -> dict:
-    coords = (doc.get("location") or {}).get("coordinates")
+def serialize_event(
+    doc: dict,
+    *,
+    distance_km: float | None = None,
+    stats: dict | None = None,
+) -> dict:
+    loc = doc.get("location") or {}
+    coords = loc.get("coordinates")
     lat = coords[1] if coords and len(coords) == 2 else None
     lng = coords[0] if coords and len(coords) == 2 else None
     approved_count = int(doc.get("approved_count", 0))
     volunteers_needed = int(doc.get("volunteers_needed", 0))
+    house_building = doc.get("house_building") or loc.get("house_building", "")
+    street = doc.get("street") or loc.get("street", "")
+    area = doc.get("area") or loc.get("area", "")
+    landmark = doc.get("landmark") or loc.get("landmark", "")
+    state = doc.get("state") or loc.get("state", "")
+    city = doc.get("city") or loc.get("city", "")
+    pincode = doc.get("pincode") or loc.get("pincode", "")
+    address = doc.get("address") or loc.get("address", "") or _compose_structured_address(house_building, street, area, landmark)
+    cover_file = doc.get("cover_image") or doc.get("cover_file")
+    cover_image_url = doc.get("cover_image_url") or (
+        f"/api/events/{oid_str(doc.get('_id'))}/cover" if cover_file else None
+    )
+    has_cover_image = bool(doc.get("has_cover_image") or cover_file or cover_image_url)
     out = {
         "id": oid_str(doc.get("_id")),
         "title": doc.get("title", ""),
         "description": doc.get("description", ""),
         "cause": doc.get("cause", ""),
-        "start_at": doc.get("start_at"),
-        "end_at": doc.get("end_at"),
-        "address": doc.get("address", ""),
-        "city": doc.get("city", ""),
-        "pincode": doc.get("pincode", ""),
+        "start_at": ensure_utc(doc.get("start_at")),
+        "end_at": ensure_utc(doc.get("end_at")),
+        "address": address,
+        "house_building": house_building,
+        "street": street,
+        "area": area,
+        "landmark": landmark,
+        "state": state,
+        "city": city,
+        "pincode": pincode,
         "lat": lat,
         "lng": lng,
         "geofence_radius_m": doc.get("geofence_radius_m", 250),
         "require_geofence": bool(doc.get("require_geofence", False)),
-        "required_skills": doc.get("required_skills", []),
+        "required_skills": doc.get("required_skills") if doc.get("required_skills") is not None else doc.get("skills_required", []),
         "volunteers_needed": volunteers_needed,
         "approved_count": approved_count,
         "open_spots": max(0, volunteers_needed - approved_count),
         "status": doc.get("status", "open"),
+        "cover_image_url": cover_image_url,
+        "has_cover_image": has_cover_image,
+        "verified_ngo": bool(doc.get("verified_ngo", True)),
         "coordinator_ids": [oid_str(cid) for cid in doc.get("coordinator_ids", [])],
         "created_by": oid_str(doc.get("created_by")),
-        "created_at": doc.get("created_at"),
-        "updated_at": doc.get("updated_at"),
+        "created_at": ensure_utc(doc.get("created_at")),
+        "updated_at": ensure_utc(doc.get("updated_at")),
     }
+    resolved_stats = stats if stats is not None else doc.get("stats")
+    if resolved_stats is not None:
+        out["stats"] = {
+            "registrations_count": int(resolved_stats.get("registrations_count", 0)),
+            "confirmed_count": int(resolved_stats.get("confirmed_count", 0)),
+            "checked_in_count": int(resolved_stats.get("checked_in_count", 0)),
+            "verified_hours": float(resolved_stats.get("verified_hours", 0.0)),
+        }
     if distance_km is not None:
         out["distance_km"] = distance_km
     return out
@@ -1054,15 +1314,16 @@ def serialize_shift(doc: dict, *, current_user_id: str | None = None) -> dict:
         "event_id": oid_str(doc.get("event_id")),
         "title": doc.get("title", ""),
         "description": doc.get("description", ""),
-        "start_at": doc.get("start_at"),
-        "end_at": doc.get("end_at"),
+        "start_at": ensure_utc(doc.get("start_at")),
+        "end_at": ensure_utc(doc.get("end_at")),
         "capacity": capacity,
         "assigned_count": len(assigned),
         "open_spots": max(0, capacity - len(assigned)),
         "assigned_volunteer_ids": assigned,
         "is_signed_up": bool(current_user_id and current_user_id in assigned),
+        "status": doc.get("status") or "open",
         "required_skills": doc.get("required_skills", []),
-        "created_at": doc.get("created_at"),
+        "created_at": ensure_utc(doc.get("created_at")),
     }
 
 
@@ -1076,8 +1337,8 @@ def serialize_application(doc: dict) -> dict:
         "status": doc.get("status", "pending"),
         "review_note": doc.get("review_note", ""),
         "reviewed_by": oid_str(doc["reviewed_by"]) if doc.get("reviewed_by") else None,
-        "reviewed_at": doc.get("reviewed_at"),
-        "created_at": doc.get("created_at"),
+        "reviewed_at": ensure_utc(doc.get("reviewed_at")),
+        "created_at": ensure_utc(doc.get("created_at")),
     }
 
 
@@ -1087,30 +1348,34 @@ def serialize_attendance(doc: dict) -> dict:
         "event_id": oid_str(doc.get("event_id")),
         "shift_id": oid_str(doc["shift_id"]) if doc.get("shift_id") else None,
         "volunteer_id": oid_str(doc.get("volunteer_id")),
-        "check_in_at": doc.get("check_in_at"),
-        "check_out_at": doc.get("check_out_at"),
+        "check_in_at": ensure_utc(doc.get("check_in_at")),
+        "check_out_at": ensure_utc(doc.get("check_out_at")),
         "duration_hours": float(doc.get("duration_hours", 0.0)),
         "method": doc.get("method", "manual"),
         "checked_in_by": oid_str(doc["checked_in_by"]) if doc.get("checked_in_by") else None,
         "approval_status": doc.get("approval_status", "pending"),
         "approved_by": oid_str(doc["approved_by"]) if doc.get("approved_by") else None,
         "notes": doc.get("notes", ""),
-        "created_at": doc.get("created_at"),
+        "created_at": ensure_utc(doc.get("created_at")),
     }
 
 
 def serialize_qr_scan(doc: dict) -> dict:
+    outcome = doc.get("outcome")
+    scan_type = doc.get("scan_type")
     return {
         "id": oid_str(doc.get("_id")),
-        "scan_type": doc.get("scan_type"),
+        "scan_type": scan_type,
+        "method": scan_type,
         "jti": doc.get("jti"),
         "token_version": doc.get("token_version"),
         "actor_user_id": oid_str(doc.get("actor_user_id")) if doc.get("actor_user_id") else None,
         "target_user_id": oid_str(doc.get("target_user_id")) if doc.get("target_user_id") else None,
         "event_id": oid_str(doc.get("event_id")) if doc.get("event_id") else None,
-        "outcome": doc.get("outcome"),
+        "outcome": outcome,
+        "result": outcome,
         "reason": doc.get("reason", ""),
         "geo": doc.get("geo"),
         "ip_address": doc.get("ip_address"),
-        "scanned_at": doc.get("scanned_at"),
+        "scanned_at": ensure_utc(doc.get("scanned_at")),
     }

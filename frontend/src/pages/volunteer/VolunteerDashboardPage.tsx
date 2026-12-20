@@ -1,8 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { BellRing, Calendar, Clock, Compass, MapPin, Navigation, QrCode, ShieldCheck } from "lucide-react";
-import { apiFetch } from "../../api/client";
+import {
+  BellRing,
+  Calendar,
+  Clock,
+  Compass,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  QrCode,
+  ShieldCheck
+} from "lucide-react";
+import { apiFetch, ApiError } from "../../api/client";
 import { buildDirectionsUrl } from "../../components/map/NearbyMap";
 import {
   AnimatedCard,
@@ -15,16 +25,40 @@ import { CauseBadge } from "../../components/shared/CauseBadge";
 import { EmptyState } from "../../components/shared/EmptyState";
 import { StatCard } from "../../components/shared/StatCard";
 import { StatusBadge } from "../../components/shared/StatusBadge";
+import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Skeleton } from "../../components/ui/skeleton";
+import { useToast } from "../../components/ui/ToastProvider";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatCountLabel, formatDistanceKm, formatIndianDate, formatIndianDateTime, pluralize } from "../../lib/formatters";
+import {
+  formatCountLabel,
+  formatDistanceKm,
+  formatEstimatedEta,
+  formatIndianTimeRange,
+  formatRelativeIst,
+  pluralize
+} from "../../lib/formatters";
 import { subscribeToNearbyPush } from "../../lib/push";
 import { ApplicationItem, EventItem, ShiftItem } from "../../types";
+
+function isEventEnded(ev?: EventItem | null): boolean {
+  if (!ev) return false;
+  if (ev.status === "completed" || ev.status === "cancelled" || ev.status === "draft") return true;
+  const endMs = new Date(ev.end_at).getTime();
+  return Number.isFinite(endMs) && endMs <= Date.now();
+}
+
+function isShiftEnded(sh: ShiftItem): boolean {
+  if (sh.status === "closed") return true;
+  if (sh.event && isEventEnded(sh.event)) return true;
+  const endMs = new Date(sh.end_at).getTime();
+  return Number.isFinite(endMs) && endMs <= Date.now();
+}
 
 export function VolunteerDashboardPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { toast } = useToast();
 
   const [nearby, setNearby] = useState<EventItem[]>([]);
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
@@ -34,6 +68,7 @@ export function VolunteerDashboardPage() {
   const [pushSubscribed, setPushSubscribed] = useState(
     () => localStorage.getItem("sevaconnect_push_subscribed") === "true"
   );
+  const [geoPingingId, setGeoPingingId] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -45,11 +80,11 @@ export function VolunteerDashboardPage() {
             : `/events/nearby?city=${encodeURIComponent(user?.city || "New Delhi")}&radius_km=25`;
         const [nearRes, shiftRes, appRes] = await Promise.all([
           apiFetch<{ items: EventItem[] }>(query),
-          apiFetch<{ items: ShiftItem[] }>("/shifts/calendar"),
+          apiFetch<{ items: ShiftItem[] }>("/shifts/calendar?upcoming_only=true"),
           apiFetch<{ items: ApplicationItem[] }>("/applications/me")
         ]);
-        setNearby(nearRes.items.slice(0, 4));
-        setShifts(shiftRes.items);
+        setNearby(nearRes.items.filter((ev) => !isEventEnded(ev)).slice(0, 4));
+        setShifts(shiftRes.items.filter((sh) => !isShiftEnded(sh)));
         setApps(appRes.items);
       } catch {
         // Handled cleanly via empty state
@@ -60,10 +95,72 @@ export function VolunteerDashboardPage() {
     load();
   }, [user?.id, user?.lat, user?.lng, user?.city, user?.alert_radius_km]);
 
+  const ongoingApprovedEvent = useMemo(() => {
+    const now = Date.now();
+    for (const app of apps) {
+      if (app.status !== "approved" || !app.event || isEventEnded(app.event)) continue;
+      const startMs = new Date(app.event.start_at).getTime();
+      const endMs = new Date(app.event.end_at).getTime();
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && now >= startMs - 15 * 60 * 1000 && now <= endMs) {
+        return app.event;
+      }
+    }
+    return null;
+  }, [apps]);
+
   const handleEnablePush = async () => {
     const res = await subscribeToNearbyPush();
     setPushMsg(res.message);
+    toast({ message: res.message, tone: res.ok ? "success" : "warning" });
     if (res.ok) setPushSubscribed(true);
+  };
+
+  const handleQuickGeofencePing = (ev: EventItem) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast({ message: "GPS unavailable. Open My QR Pass to check in.", tone: "warning" });
+      return;
+    }
+    setGeoPingingId(ev.id);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const accuracy = Math.round(pos.coords.accuracy || 0);
+        if (accuracy > 150) {
+          setGeoPingingId(null);
+          toast({
+            message: `GPS accuracy is ±${accuracy}m (>150m). Move outdoors or use QR Pass.`,
+            tone: "warning"
+          });
+          return;
+        }
+        try {
+          const res = await apiFetch<{ action: string; message: string }>("/attendance/geofence-ping", {
+            method: "POST",
+            body: JSON.stringify({
+              event_id: ev.id,
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy_m: accuracy
+            })
+          });
+          toast({
+            message: res.message,
+            tone: res.action === "checkin" || res.action === "checkout" ? "success" : "info"
+          });
+        } catch (err) {
+          toast({
+            message: err instanceof ApiError ? err.message : "Geofence ping failed.",
+            tone: "error"
+          });
+        } finally {
+          setGeoPingingId(null);
+        }
+      },
+      () => {
+        setGeoPingingId(null);
+        toast({ message: "GPS permission denied. Use My QR Pass instead.", tone: "warning" });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   };
 
   return (
@@ -125,6 +222,43 @@ export function VolunteerDashboardPage() {
           </div>
         )}
 
+        {ongoingApprovedEvent && (
+          <Card className="glass-card border-teal-500/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
+                  <LocateFixed className="h-3.5 w-3.5" />
+                  <span>Active Event Window Now</span>
+                </div>
+                <div title={ongoingApprovedEvent.title} className="truncate text-sm font-bold text-foreground">
+                  {ongoingApprovedEvent.title}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {formatIndianTimeRange(ongoingApprovedEvent.start_at, ongoingApprovedEvent.end_at)}
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={geoPingingId === ongoingApprovedEvent.id}
+                  onClick={() => handleQuickGeofencePing(ongoingApprovedEvent)}
+                >
+                  <LocateFixed className="h-3.5 w-3.5" />
+                  Geofence Check-In
+                </Button>
+                <Link
+                  to={`/my-qr?eventId=${ongoingApprovedEvent.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  QR Pass
+                </Link>
+              </div>
+            </div>
+          </Card>
+        )}
+
         {/* KPI Strip */}
         <div className="grid min-w-0 gap-4 sm:grid-cols-3">
           <StatCard
@@ -146,7 +280,7 @@ export function VolunteerDashboardPage() {
           />
           <AnimatedCard
             delay={0.1}
-            className="min-w-0 overflow-hidden rounded-2xl border border-border border-t-2 border-t-emerald-600 bg-card p-4 shadow-sm dark:border-t-emerald-400"
+            className="min-w-0 overflow-hidden rounded-2xl border border-emerald-500/35 bg-card p-4 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
               <span className="truncate">Background Verification</span>
@@ -182,7 +316,7 @@ export function VolunteerDashboardPage() {
               <EmptyState
                 icon={<Compass className="h-5 w-5" />}
                 title="No nearby events within your alert radius"
-                description="Open the interactive map to adjust your city, pincode, or radius filter."
+                description="Open the neighborhood map to adjust your city, pincode, or radius filter."
                 action={
                   <Link
                     to="/nearby"
@@ -202,19 +336,19 @@ export function VolunteerDashboardPage() {
                           <CauseBadge cause={ev.cause} size="sm" />
                           {typeof ev.distance_km === "number" && (
                             <span className="shrink-0 whitespace-nowrap rounded-full bg-secondary px-2.5 py-0.5 font-mono text-[11px] font-semibold text-secondary-foreground">
-                              {formatDistanceKm(ev.distance_km)}
+                              {formatDistanceKm(ev.distance_km)} · {formatEstimatedEta(ev.distance_km)}
                             </span>
                           )}
                         </div>
                         <Link
                           to={`/events/${ev.id}`}
                           title={ev.title}
-                          className="mt-2.5 block font-bold leading-snug text-foreground line-clamp-2 [overflow-wrap:anywhere] hover:text-primary"
+                          className="mt-2.5 block truncate font-bold leading-snug text-foreground hover:text-primary"
                         >
                           {ev.title}
                         </Link>
-                        <div className="mt-1 truncate text-xs text-muted-foreground">
-                          {ev.city} • {formatIndianDate(ev.start_at)}
+                        <div title={formatIndianTimeRange(ev.start_at, ev.end_at)} className="mt-1 truncate text-xs text-muted-foreground">
+                          {ev.city} • {formatRelativeIst(ev.start_at)}
                         </div>
                       </div>
 
@@ -288,15 +422,15 @@ export function VolunteerDashboardPage() {
                       key={sh.id}
                       className="min-w-0 overflow-hidden rounded-xl border border-border bg-background/50 p-3 text-xs"
                     >
-                      <div title={sh.title} className="font-semibold line-clamp-2 [overflow-wrap:anywhere]">
+                      <div title={sh.title} className="truncate font-semibold">
                         {sh.title}
                       </div>
                       <div title={sh.event?.title || ""} className="mt-0.5 truncate text-muted-foreground">
                         {sh.event?.title}
                       </div>
-                      <div className="mt-1.5 flex items-center gap-1.5 font-medium text-primary">
+                      <div title={formatIndianTimeRange(sh.start_at, sh.end_at)} className="mt-1.5 flex items-center gap-1.5 font-medium text-primary">
                         <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{formatIndianDateTime(sh.start_at)}</span>
+                        <span className="truncate">{formatRelativeIst(sh.start_at)}</span>
                       </div>
                     </div>
                   ))}

@@ -1,4 +1,3 @@
-from datetime import timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
@@ -16,13 +15,17 @@ from app.models.schemas import (
 from app.services.audit_service import log_audit
 from app.services.notification_service import create_notification, dispatch_email
 from app.services.rate_limit_service import get_client_ip
-from app.services.security import utcnow
+from app.services.time_service import ensure_utc, utcnow
 
 router = APIRouter(tags=["applications"])
 
 
-def _ensure_aware(dt):
-    return dt.replace(tzinfo=timezone.utc) if dt and dt.tzinfo is None else dt
+def _assert_event_open_for_mutations(event_doc: dict) -> None:
+    if event_doc.get("status") in ("completed", "cancelled", "draft") or ensure_utc(event_doc["end_at"]) <= utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Event has already ended or is closed.",
+        )
 
 
 @router.post("/api/events/{event_id}/apply", status_code=status.HTTP_201_CREATED)
@@ -40,6 +43,8 @@ async def apply_to_event(
     if not event_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
 
+    _assert_event_open_for_mutations(event_doc)
+
     if event_doc.get("status") != "open" or event_doc.get("approved_count", 0) >= event_doc.get("volunteers_needed", 0):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This event is no longer accepting applications.")
 
@@ -51,6 +56,8 @@ async def apply_to_event(
         shift = await db.shifts.find_one({"_id": pref_shift_oid, "event_id": ev_oid})
         if not shift:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Preferred shift does not belong to this event.")
+        if shift.get("status") == "closed" or ensure_utc(shift["end_at"]) <= utcnow():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Preferred shift is closed or has ended.")
 
     now = utcnow()
     doc = {
@@ -98,6 +105,7 @@ async def apply_to_event(
         resource_type="application",
         resource_id=oid_str(doc["_id"]),
         details={"event_id": event_id},
+        after_value={"status": "pending", "event_id": event_id},
         ip_address=get_client_ip(request),
     )
     return serialize_application(doc)
@@ -139,6 +147,18 @@ async def withdraw_application(
         return serialize_application(app_doc)
 
     was_approved = app_doc["status"] == "approved"
+    if was_approved:
+        event_doc = await db.events.find_one({"_id": app_doc["event_id"]})
+        if event_doc and (
+            event_doc.get("status") in ("completed", "cancelled", "draft")
+            or ensure_utc(event_doc["end_at"]) <= utcnow()
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Event has already ended or is closed.",
+            )
+
+    old_status = app_doc["status"]
     updated_app = await db.applications.find_one_and_update(
         {"_id": app_oid, "volunteer_id": volunteer["_id"], "status": {"$in": ["pending", "approved"]}},
         {"$set": {"status": "withdrawn", "reviewed_at": utcnow()}},
@@ -154,7 +174,7 @@ async def withdraw_application(
             {"$inc": {"approved_count": -1}, "$set": {"updated_at": utcnow()}},
             return_document=ReturnDocument.AFTER,
         )
-        if ev_doc and ev_doc.get("status") == "full" and _ensure_aware(ev_doc.get("end_at")) > utcnow():
+        if ev_doc and ev_doc.get("status") == "full" and ensure_utc(ev_doc.get("end_at")) > utcnow():
             await db.events.update_one(
                 {"_id": ev_doc["_id"], "status": "full", "$expr": {"$lt": ["$approved_count", "$volunteers_needed"]}},
                 {"$set": {"status": "open", "updated_at": utcnow()}},
@@ -172,6 +192,8 @@ async def withdraw_application(
         resource_type="application",
         resource_id=app_id,
         details={"was_approved": was_approved},
+        before_value={"status": old_status},
+        after_value={"status": "withdrawn"},
         ip_address=get_client_ip(request),
     )
     return serialize_application(updated_app)
@@ -235,8 +257,12 @@ async def review_application(
     if not event_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent event not found.")
     assert_event_staff(current_user, event_doc)
+    _assert_event_open_for_mutations(event_doc)
 
     now = utcnow()
+    old_status = app_doc.get("status", "pending")
+    old_note = app_doc.get("review_note", "")
+
     if payload.status == "approved":
         # 1. Atomically transition pending -> approved
         updated_app = await db.applications.find_one_and_update(
@@ -308,7 +334,7 @@ async def review_application(
                 {"$inc": {"approved_count": -1}, "$set": {"updated_at": now}},
                 return_document=ReturnDocument.AFTER,
             )
-            if ev_after and ev_after.get("status") == "full" and _ensure_aware(ev_after.get("end_at")) > now:
+            if ev_after and ev_after.get("status") == "full" and ensure_utc(ev_after.get("end_at")) > now:
                 await db.events.update_one(
                     {"_id": ev_after["_id"], "status": "full", "$expr": {"$lt": ["$approved_count", "$volunteers_needed"]}},
                     {"$set": {"status": "open", "updated_at": now}},
@@ -345,6 +371,8 @@ async def review_application(
         resource_type="application",
         resource_id=app_id,
         details={"event_id": oid_str(event_doc["_id"]), "volunteer_id": oid_str(app_doc["volunteer_id"])},
+        before_value={"status": old_status, "review_note": old_note},
+        after_value={"status": updated_app.get("status"), "review_note": updated_app.get("review_note", "")},
         ip_address=get_client_ip(request),
     )
     return serialize_application(updated_app)

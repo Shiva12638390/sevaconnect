@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { useGSAP } from "@gsap/react";
+import { motion } from "motion/react";
+import { gsap, ScrollTrigger, useGSAP } from "../../lib/gsap";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
-
-gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 export function KeepScrollingNextPage({
   nextPath = "/nearby",
@@ -121,7 +118,14 @@ export function KeepScrollingNextPage({
       <div className="mx-auto max-w-4xl">
         <div className="inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-950/60 px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-300">
           <span>Keep Scrolling</span>
-          <ArrowDown className={`h-3.5 w-3.5 text-ember-400 ${reducedMotion ? "" : "animate-bounce"}`} />
+          <motion.span
+            aria-hidden="true"
+            animate={reducedMotion ? undefined : { y: [0, 4, 0] }}
+            transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+            className="inline-flex"
+          >
+            <ArrowDown className="h-3.5 w-3.5 text-ember-400" />
+          </motion.span>
         </div>
 
         <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-10">

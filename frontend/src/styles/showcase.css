@@ -1,0 +1,140 @@
+@font-face {
+  font-family: "SevaPressureFlex";
+  src: url("/fonts/roboto-flex-variable.woff2") format("woff2-variations"),
+    url("/fonts/roboto-flex-variable.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-stretch: 25% 151%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@keyframes seva-drop-line {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes seva-hero-scale-in {
+  0% {
+    transform: scale(1.12);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes seva-clip-reveal-in {
+  0% {
+    clip-path: inset(100% 0 0 0);
+    transform: translateY(14px);
+  }
+  100% {
+    clip-path: inset(0% 0% 0% 0%);
+    transform: translateY(0);
+  }
+}
+
+@keyframes seva-clip-media-scale {
+  0% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.seva-scroll-dropline {
+  animation: seva-drop-line 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.seva-hero-entrance {
+  animation: seva-hero-scale-in 1.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  will-change: transform, opacity;
+}
+
+.seva-clip-reveal {
+  clip-path: inset(0% 0% 0% 0%);
+  animation: seva-clip-reveal-in 1.05s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  will-change: clip-path, transform;
+}
+
+.seva-clip-reveal[data-reveal="scroll"] {
+  clip-path: inset(100% 0 0 0);
+  animation: none;
+  transition: clip-path 1.05s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 1.05s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.seva-clip-reveal[data-reveal="scroll"][data-revealed="true"] {
+  clip-path: inset(0% 0% 0% 0%);
+}
+
+.seva-clip-reveal-media {
+  animation: seva-clip-media-scale 1.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  will-change: transform;
+}
+
+[data-magnetic],
+.seva-magnetic {
+  will-change: transform;
+  transform-origin: center center;
+  transition-property: background-color, border-color, box-shadow, color, opacity !important;
+}
+
+.seva-cursor-halo {
+  mix-blend-mode: screen;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.seva-footer-wordmark {
+  color: rgba(240, 253, 250, 0.92);
+  text-shadow: 0 12px 42px rgba(20, 184, 166, 0.16);
+  transition: color 0.45s cubic-bezier(0.22, 1, 0.36, 1), text-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.seva-footer-wordmark:hover {
+  color: #ffffff;
+  text-shadow: 0 12px 48px rgba(249, 115, 22, 0.32);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html.seva-custom-cursor-active,
+  html.seva-custom-cursor-active a,
+  html.seva-custom-cursor-active button,
+  html.seva-custom-cursor-active [role="button"] {
+    cursor: none !important;
+  }
+
+  html.seva-custom-cursor-active input,
+  html.seva-custom-cursor-active textarea,
+  html.seva-custom-cursor-active select {
+    cursor: text !important;
+  }
+}
+
+.seva-clip-wipe {
+  clip-path: inset(0% 0% 0% 0%);
+  transition: clip-path 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seva-scroll-dropline,
+  .seva-hero-entrance,
+  .seva-clip-reveal,
+  .seva-clip-reveal-media {
+    animation: none !important;
+    clip-path: inset(0% 0% 0% 0%) !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .seva-scroll-dropline {
+    transform: translateY(0%) !important;
+  }
+}

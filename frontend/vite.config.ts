@@ -58,6 +58,17 @@ export default defineConfig({
     port: 5173,
     proxy: localApiProxy
   },
+  optimizeDeps: {
+    include: [
+      "three",
+      "three/examples/jsm/loaders/FontLoader.js",
+      "three/examples/jsm/geometries/TextGeometry.js",
+      "three/examples/jsm/postprocessing/EffectComposer.js",
+      "three/examples/jsm/postprocessing/RenderPass.js",
+      "three/examples/jsm/postprocessing/UnrealBloomPass.js",
+      "three/examples/jsm/postprocessing/OutputPass.js"
+    ]
+  },
   preview: {
     port: 5173,
     strictPort: true,

@@ -6,21 +6,21 @@ from typing import Any
 import jwt
 from jwt import ExpiredSignatureError, PyJWTError
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from pymongo.errors import DuplicateKeyError
 import qrcode
 
 from app.config import get_settings
 from app.models.schemas import oid_str
 from app.services.geo_service import extract_lat_lng, haversine_km
+from app.services.time_service import ensure_utc, utcnow
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return utcnow()
 
 
 def _ensure_aware(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return ensure_utc(dt)
 
 
 def render_qr_data_uri(payload_text: str) -> str:
@@ -57,7 +57,7 @@ def issue_event_qr_token(event_doc: dict) -> tuple[str, datetime, datetime, date
     start_at = _ensure_aware(event_doc["start_at"])
     end_at = _ensure_aware(event_doc["end_at"])
     valid_from = start_at - timedelta(minutes=30)
-    valid_until = end_at + timedelta(minutes=30)
+    valid_until = end_at
     exp = max(now + timedelta(hours=24), end_at + timedelta(hours=2))
     payload = {
         "jti": secrets.token_urlsafe(16),
@@ -69,6 +69,57 @@ def issue_event_qr_token(event_doc: dict) -> tuple[str, datetime, datetime, date
     }
     token = jwt.encode(payload, settings.QR_HMAC_SECRET, algorithm="HS256")
     return token, exp, valid_from, valid_until
+
+
+def issue_single_use_attendance_pass(
+    event_doc: dict,
+    volunteer_doc: dict,
+    exp_minutes: int = 15,
+) -> tuple[str, datetime, datetime, datetime]:
+    """Issue a short-lived, single-use attendance pass JWT bound to event and volunteer."""
+    settings = get_settings()
+    now = _utcnow()
+    start_at = _ensure_aware(event_doc["start_at"])
+    end_at = _ensure_aware(event_doc["end_at"])
+    valid_from = start_at - timedelta(minutes=30)
+    valid_until = end_at
+    exp = now + timedelta(minutes=exp_minutes)
+    payload = {
+        "jti": secrets.token_urlsafe(16),
+        "event_id": oid_str(event_doc["_id"]),
+        "sub": oid_str(volunteer_doc["_id"]),
+        "ver": int(volunteer_doc.get("qr_version", 1)),
+        "event_ver": int(event_doc.get("qr_version", 1)),
+        "typ": "attendance_pass",
+        "iat": now,
+        "exp": exp,
+    }
+    token = jwt.encode(payload, settings.QR_HMAC_SECRET, algorithm="HS256")
+    return token, exp, valid_from, valid_until
+
+
+async def redeem_single_use_jti(
+    db: AsyncIOMotorDatabase,
+    jti_key: str,
+    *,
+    event_id: Any,
+    user_id: Any,
+    expires_at: datetime,
+) -> bool:
+    """Atomically claim a single-use QR JTI. Returns False if already redeemed."""
+    try:
+        await db.used_qr_jtis.insert_one(
+            {
+                "jti_key": jti_key,
+                "event_id": event_id,
+                "user_id": user_id,
+                "expires_at": ensure_utc(expires_at),
+                "redeemed_at": _utcnow(),
+            }
+        )
+        return True
+    except DuplicateKeyError:
+        return False
 
 
 def decode_qr_jwt_unverified_sub(raw_token: str) -> str | None:
@@ -174,14 +225,14 @@ async def verify_event_qr_token(
     if int(claims["ver"]) != int(event_doc.get("qr_version", 1)):
         return event_doc, claims, "revoked", "Event QR code was rotated and is no longer valid."
 
-    if event_doc.get("status") in ("cancelled", "completed"):
+    if event_doc.get("status") in ("completed", "cancelled", "draft"):
         return event_doc, claims, "outside_window", f"Event is {event_doc.get('status')}."
 
     now = _utcnow()
     valid_from = _ensure_aware(event_doc["start_at"]) - timedelta(minutes=30)
-    valid_until = _ensure_aware(event_doc["end_at"]) + timedelta(minutes=30)
+    valid_until = _ensure_aware(event_doc["end_at"])
     if not (valid_from <= now <= valid_until):
-        return event_doc, claims, "outside_window", "Self check-in is only valid during the event window (+/- 30 minutes)."
+        return event_doc, claims, "outside_window", "Self check-in is only valid from 30 minutes before start until event end."
 
     # Require approved application for this event
     approved_app = await db.applications.find_one(
@@ -208,6 +259,125 @@ async def verify_event_qr_token(
             )
 
     return event_doc, claims, "success", "Event QR verified."
+
+
+async def verify_attendance_pass_token(
+    db: AsyncIOMotorDatabase,
+    raw_token: str,
+    *,
+    expected_event_id: str | None = None,
+    redeem: bool = True,
+    lat: float | None = None,
+    lng: float | None = None,
+) -> tuple[dict | None, dict | None, dict | None, str, str]:
+    """Verify and optionally redeem a single-use attendance_pass JWT.
+    Returns (volunteer_doc, event_doc, claims, outcome, reason).
+    """
+    settings = get_settings()
+    try:
+        claims = jwt.decode(
+            raw_token,
+            settings.QR_HMAC_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["exp", "event_id", "sub", "ver", "typ", "jti"]},
+        )
+    except ExpiredSignatureError:
+        return None, None, None, "expired", "Attendance pass QR has expired. Refresh to generate a new pass."
+    except PyJWTError:
+        return None, None, None, "invalid", "Invalid or tampered attendance pass QR."
+
+    if claims.get("typ") != "attendance_pass":
+        return None, None, claims, "invalid", "QR code is not an attendance pass."
+
+    if expected_event_id and str(claims["event_id"]) != str(expected_event_id):
+        return None, None, claims, "invalid", "Attendance pass belongs to a different event."
+
+    from app.models.schemas import parse_oid
+
+    vol_oid = parse_oid(str(claims["sub"]))
+    ev_oid = parse_oid(str(claims["event_id"]))
+    if not vol_oid or not ev_oid:
+        return None, None, claims, "invalid", "Malformed ID in attendance pass."
+
+    volunteer_doc = await db.users.find_one({"_id": vol_oid})
+    event_doc = await db.events.find_one({"_id": ev_oid})
+    if not volunteer_doc:
+        return None, event_doc, claims, "invalid", "Volunteer account no longer exists."
+    if volunteer_doc.get("status") != "approved":
+        return (
+            volunteer_doc,
+            event_doc,
+            claims,
+            "revoked",
+            f"Volunteer QR revoked (account status: {volunteer_doc.get('status')}).",
+        )
+    if not event_doc:
+        return volunteer_doc, None, claims, "invalid", "Event not found."
+
+    if int(claims["ver"]) != int(volunteer_doc.get("qr_version", 1)):
+        return volunteer_doc, event_doc, claims, "revoked", "Attendance pass has been rotated or revoked."
+
+    if "event_ver" in claims and int(claims["event_ver"]) != int(event_doc.get("qr_version", 1)):
+        return volunteer_doc, event_doc, claims, "revoked", "Event QR was rotated; please refresh attendance pass."
+
+    if event_doc.get("status") in ("completed", "cancelled", "draft"):
+        return volunteer_doc, event_doc, claims, "outside_window", f"Event is {event_doc.get('status')}."
+
+    now = _utcnow()
+    valid_from = _ensure_aware(event_doc["start_at"]) - timedelta(minutes=30)
+    valid_until = _ensure_aware(event_doc["end_at"])
+    if not (valid_from <= now <= valid_until):
+        return (
+            volunteer_doc,
+            event_doc,
+            claims,
+            "outside_window",
+            "Attendance pass is only valid from 30 minutes before start until event end.",
+        )
+
+    approved_app = await db.applications.find_one(
+        {"event_id": ev_oid, "volunteer_id": vol_oid, "status": "approved"}
+    )
+    if not approved_app:
+        return (
+            volunteer_doc,
+            event_doc,
+            claims,
+            "invalid",
+            "Volunteer does not have an approved application for this event.",
+        )
+
+    ev_coords = extract_lat_lng(event_doc.get("location"))
+    radius_m = int(event_doc.get("geofence_radius_m", 250))
+    if lat is not None and lng is not None and ev_coords:
+        dist_m = haversine_km(lat, lng, ev_coords[0], ev_coords[1]) * 1000.0
+        if dist_m > radius_m:
+            return (
+                volunteer_doc,
+                event_doc,
+                claims,
+                "outside_geofence",
+                f"Coordinates are {int(dist_m)}m away from the venue (allowed geofence: {radius_m}m).",
+            )
+
+    if redeem:
+        exp_val = claims["exp"]
+        exp_dt = (
+            datetime.fromtimestamp(int(exp_val), tz=timezone.utc)
+            if isinstance(exp_val, (int, float))
+            else _ensure_aware(exp_val)
+        )
+        redeemed = await redeem_single_use_jti(
+            db,
+            f"attendance_pass:{claims['jti']}",
+            event_id=ev_oid,
+            user_id=vol_oid,
+            expires_at=exp_dt,
+        )
+        if not redeemed:
+            return volunteer_doc, event_doc, claims, "duplicate", "This attendance pass has already been redeemed."
+
+    return volunteer_doc, event_doc, claims, "success", "Attendance pass verified."
 
 
 async def record_qr_scan(

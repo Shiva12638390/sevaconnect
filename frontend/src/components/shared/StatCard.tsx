@@ -23,11 +23,11 @@ export function StatCard({
   delay?: number;
   className?: string;
 }) {
-  const toneBorder: Record<string, string> = {
-    teal: "border-t-teal-600 dark:border-t-teal-400",
-    ember: "border-t-ember-500 dark:border-t-ember-400",
-    emerald: "border-t-emerald-600 dark:border-t-emerald-400",
-    slate: "border-t-slate-500 dark:border-t-slate-400"
+  const toneDot: Record<string, string> = {
+    teal: "bg-teal-600 dark:bg-teal-400",
+    ember: "bg-ember-500 dark:bg-ember-400",
+    emerald: "bg-emerald-600 dark:bg-emerald-400",
+    slate: "bg-slate-500 dark:bg-slate-400"
   };
 
   const toneValue: Record<string, string> = {
@@ -41,13 +41,15 @@ export function StatCard({
     <AnimatedCard
       delay={delay}
       className={cn(
-        "min-w-0 overflow-hidden rounded-2xl border border-border border-t-2 bg-card p-4 shadow-sm",
-        toneBorder[tone],
+        "min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm",
         className
       )}
     >
       <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-        <span className="truncate">{label}</span>
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", toneDot[tone])} />
+          <span className="truncate">{label}</span>
+        </span>
         {icon && <span className="shrink-0">{icon}</span>}
       </div>
       <div className={cn("mt-2 truncate text-2xl font-extrabold tracking-tight", toneValue[tone])}>

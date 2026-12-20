@@ -45,10 +45,17 @@ export const ShimmerButton = React.forwardRef<HTMLButtonElement, ShimmerButtonPr
         ref={ref}
         {...props}
       >
-        <div className="pointer-events-none -z-30 blur-[2px] absolute inset-0 overflow-hidden">
-          <div className="animate-shimmer-slide absolute inset-0 aspect-square h-full rounded-none">
-            <div className="animate-spin-around absolute -inset-full w-auto [background:conic-gradient(from_calc(270deg-(var(--spread)*0.5)),transparent_0,var(--shimmer-color)_var(--spread),transparent_var(--spread))]" />
-          </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-30 overflow-hidden [border-radius:var(--radius)]"
+        >
+          <div
+            className="h-full w-full animate-shimmer [animation-duration:var(--speed)]"
+            style={{
+              background:
+                "linear-gradient(110deg, transparent 20%, var(--shimmer-color) 50%, transparent 80%)"
+            }}
+          />
         </div>
         {children}
         <div

@@ -27,8 +27,8 @@ export function useLowPowerDevice(): boolean {
       connection?: { saveData?: boolean };
     };
     const saveData = Boolean(nav.connection?.saveData);
-    const lowCores = typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 2;
-    const lowRam = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 2;
+    const lowCores = typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 1;
+    const lowRam = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 1;
     return saveData || lowCores || lowRam;
   });
 

@@ -103,14 +103,14 @@ export function ChipInput({
             return (
               <span
                 key={val}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-teal-700 px-3 py-1 text-xs font-semibold text-white shadow-sm"
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#0A5C53] px-3 py-1 text-xs font-semibold text-white shadow-sm dark:bg-[#3FBFAD] dark:text-[#06201C]"
               >
                 <span className="truncate capitalize">{display}</span>
                 <button
                   type="button"
                   onClick={() => removeValue(val)}
                   aria-label={`Remove ${display}`}
-                  className="ml-0.5 rounded-full p-0.5 text-teal-100 hover:bg-teal-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="ml-0.5 rounded-full p-0.5 text-teal-100 hover:bg-black/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white dark:text-[#06201C] dark:hover:bg-black/15"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>

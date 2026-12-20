@@ -1,7 +1,7 @@
 export type UserRole = "admin" | "coordinator" | "volunteer";
 export type UserStatus = "pending" | "approved" | "rejected" | "suspended";
 export type BackgroundCheckStatus = "not_required" | "pending" | "in_progress" | "cleared" | "flagged";
-export type EventStatus = "open" | "full" | "completed" | "cancelled";
+export type EventStatus = "draft" | "open" | "full" | "completed" | "cancelled";
 
 export interface AvailabilityConfig {
   days: string[];
@@ -36,7 +36,12 @@ export interface User {
   availability: AvailabilityConfig;
   emergency_contact: EmergencyContact;
   address: string;
+  house_building?: string;
+  street?: string;
+  area?: string;
+  landmark?: string;
   city: string;
+  state?: string;
   pincode: string;
   lat: number | null;
   lng: number | null;
@@ -66,7 +71,12 @@ export interface EventItem {
   start_at: string;
   end_at: string;
   address: string;
+  house_building?: string;
+  street?: string;
+  area?: string;
+  landmark?: string;
   city: string;
+  state?: string;
   pincode: string;
   lat: number | null;
   lng: number | null;
@@ -78,6 +88,17 @@ export interface EventItem {
   status: EventStatus;
   coordinator_ids: string[];
   distance_km?: number;
+  cover_image_url?: string | null;
+  has_cover_image?: boolean;
+  verified_ngo?: boolean;
+  is_bookmarked?: boolean;
+  my_application_status?: string | null;
+  stats?: {
+    registrations_count: number;
+    confirmed_count: number;
+    checked_in_count: number;
+    verified_hours: number;
+  };
 }
 
 export interface ShiftItem {
@@ -93,6 +114,7 @@ export interface ShiftItem {
   assigned_volunteer_ids: string[];
   is_signed_up: boolean;
   required_skills: string[];
+  status?: "open" | "closed";
   event?: EventItem;
 }
 
@@ -140,5 +162,19 @@ export interface NotificationItem {
   link?: string | null;
   read: boolean;
   channels: string[];
+  created_at: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actor_id: string;
+  actor_role: string;
+  action: string;
+  resource_type: string;
+  resource_id?: string | null;
+  ip_address?: string | null;
+  details: Record<string, unknown>;
+  before_value?: Record<string, unknown> | null;
+  after_value?: Record<string, unknown> | null;
   created_at: string;
 }

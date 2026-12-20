@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  eventCreateSchema,
+  eventUpdateSchema,
+  feedbackSchema,
+  loginSchema,
+  qrLoginSchema,
+  sanitizeText,
   validateAnnouncementForm,
   validateBulkCommunicationForm,
   validateEmergencyCalloutForm,
@@ -15,7 +21,9 @@ import {
   validateProfileForm,
   validateQrPin,
   validateRegisterForm,
-  validateShiftForm
+  validateShiftForm,
+  validateUploadFile,
+  VALIDATION_LIMITS
 } from "../src/lib/validation.ts";
 
 test("validates Indian pincodes, phones, passwords, and QR PINs consistently with backend", () => {
@@ -81,7 +89,8 @@ test("rejects whitespace-only and oversized inputs on register and profile forms
   assert.ok(validateFullName("MR-ʂʜιναsнαηкαr"));
   assert.ok(validateFullName("प्रिया Sharma"));
   assert.ok(validateFullName("रोहन गुप्ता (Rohan Gupta)"));
-  assert.ok(validateFullName("X".repeat(51)));
+  assert.ok(validateFullName("X".repeat(61)));
+  assert.equal(validateFullName("X".repeat(60)), null);
   assert.equal(validateFullName("ಅನನ್ಯಾ ರಾವ್"), null);
   assert.equal(validateFullName("கார்த்திக்"), null);
   assert.equal(validateFullName("రాహుల్"), null);
@@ -188,4 +197,146 @@ test("enforces schedule order and limits for events, shifts, announcements, and 
   });
   assert.equal(noConsent.valid, false);
   assert.ok(noConsent.errors.acceptedTerms);
+});
+
+test("enforces Issue #1 event limits (100/1000/10000), addressMax=200, and past-date rejection", () => {
+  assert.equal(VALIDATION_LIMITS.fullNameMax, 60);
+  assert.equal(VALIDATION_LIMITS.eventTitleMax, 100);
+  assert.equal(VALIDATION_LIMITS.eventDescMax, 1000);
+  assert.equal(VALIDATION_LIMITS.addressMax, 200);
+  assert.equal(VALIDATION_LIMITS.volunteersNeededMax, 10000);
+
+  const now = new Date("2026-12-15T10:00:00.000Z").getTime();
+  const futureStart = new Date(now + 2 * 3600_000).toISOString();
+  const futureEnd = new Date(now + 5 * 3600_000).toISOString();
+
+  const validBoundary = validateEventForm(
+    {
+      title: "T".repeat(100),
+      description: "D".repeat(1000),
+      cause: "Education",
+      address: "A".repeat(200),
+      city: "Bengaluru",
+      pincode: "560001",
+      startAt: futureStart,
+      endAt: futureEnd,
+      volunteersNeeded: 10000
+    },
+    { nowMs: now }
+  );
+  assert.equal(validBoundary.valid, true);
+
+  const oversized = validateEventForm(
+    {
+      title: "T".repeat(101),
+      description: "D".repeat(1001),
+      cause: "Education",
+      address: "A".repeat(201),
+      city: "Bengaluru",
+      pincode: "560001",
+      startAt: futureStart,
+      endAt: futureEnd,
+      volunteersNeeded: 10001
+    },
+    { nowMs: now }
+  );
+  assert.equal(oversized.valid, false);
+  assert.ok(oversized.errors.title);
+  assert.ok(oversized.errors.description);
+  assert.ok(oversized.errors.address);
+  assert.ok(oversized.errors.volunteersNeeded);
+
+  // Reject past startAt (> 5 min before now) on new events, allow on edits
+  const pastStart = new Date(now - 10 * 60_000).toISOString();
+  const pastEvent = validateEventForm(
+    {
+      title: "Community Cleanup",
+      description: "Neighborhood waste collection and sorting drive.",
+      cause: "Environment",
+      address: "12 MG Road, Indiranagar",
+      city: "Bengaluru",
+      pincode: "560038",
+      startAt: pastStart,
+      endAt: futureEnd,
+      volunteersNeeded: 25
+    },
+    { nowMs: now }
+  );
+  assert.equal(pastEvent.valid, false);
+  assert.ok(pastEvent.errors.schedule);
+
+  const editPastEvent = validateEventForm(
+    {
+      title: "Community Cleanup",
+      description: "Neighborhood waste collection and sorting drive.",
+      cause: "Environment",
+      address: "12 MG Road, Indiranagar",
+      city: "Bengaluru",
+      pincode: "560038",
+      startAt: pastStart,
+      endAt: futureEnd,
+      volunteersNeeded: 25
+    },
+    { allowPastStart: true, nowMs: now }
+  );
+  assert.equal(editPastEvent.valid, true);
+  assert.equal(
+    eventUpdateSchema.safeParse({
+      title: "Community Cleanup",
+      description: "Neighborhood waste collection and sorting drive.",
+      cause: "Environment",
+      address: "12 MG Road",
+      city: "Bengaluru",
+      pincode: "560038",
+      startAt: "2025-01-01T09:00:00.000Z",
+      endAt: "2025-01-01T12:00:00.000Z",
+      volunteersNeeded: 25
+    }).success,
+    true
+  );
+  assert.equal(eventCreateSchema.safeParse({
+    title: "Past",
+    description: "Valid description text",
+    cause: "Environment",
+    address: "12 MG Road",
+    city: "Bengaluru",
+    pincode: "560038",
+    startAt: "2020-01-01T09:00:00.000Z",
+    endAt: "2020-01-01T12:00:00.000Z",
+    volunteersNeeded: 5
+  }).success, false);
+});
+
+test("sanitizes XSS payloads, validates upload files, and validates auth/feedback schemas", () => {
+  assert.equal(
+    sanitizeText("  <script>alert(1)</script>Hello <b>World</b>\u0007 javascript:evil()  "),
+    "Hello World evil()"
+  );
+  assert.equal(
+    sanitizeText("data:text/html,<img src=x onerror=alert(1)>Safe"),
+    ",Safe"
+  );
+
+  assert.equal(
+    validateUploadFile({ name: "cover.png", type: "image/png", size: 1024 * 500 }),
+    null
+  );
+  assert.ok(validateUploadFile({ name: "huge.jpg", type: "image/jpeg", size: 6 * 1024 * 1024 }));
+  assert.ok(validateUploadFile({ name: "evil.svg", type: "image/svg+xml", size: 200 }));
+  assert.ok(validateUploadFile({ name: "empty.pdf", type: "application/pdf", size: 0 }));
+
+  assert.equal(loginSchema.safeParse({ email: "a@b.com", password: "x" }).success, true);
+  assert.equal(loginSchema.safeParse({ email: "bad", password: "" }).success, false);
+  assert.equal(qrLoginSchema.safeParse({ qrToken: "tok", qrPin: "123456" }).success, true);
+  assert.equal(qrLoginSchema.safeParse({ qrToken: "", qrPin: "12" }).success, false);
+  assert.equal(
+    feedbackSchema.safeParse({
+      rating: 5,
+      organizationRating: 4,
+      safetyRating: 5,
+      comment: "<b>Great</b> event",
+      anonymous: false
+    }).success,
+    true
+  );
 });

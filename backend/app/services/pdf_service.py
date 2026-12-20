@@ -1,8 +1,9 @@
 import base64
 import csv
 import io
+import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +14,35 @@ from openpyxl.styles import Font, PatternFill
 
 from app.config import get_settings
 from app.services.file_service import read_private_upload_bytes
+from app.services.time_service import format_ist, utcnow
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+FONTS_DIR = ASSETS_DIR / "fonts"
+PDF_FONT_STACK = '"Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif'
+
+
+def _font_face_css() -> str:
+    specs = [
+        ("Noto Sans", 400, "NotoSans-Regular.ttf"),
+        ("Noto Sans", 700, "NotoSans-Bold.ttf"),
+        ("Noto Sans Devanagari", 400, "NotoSansDevanagari-Regular.ttf"),
+        ("Noto Sans Devanagari", 700, "NotoSansDevanagari-Bold.ttf"),
+        ("Noto Sans Kannada", 400, "NotoSansKannada-Regular.ttf"),
+        ("Noto Sans Kannada", 700, "NotoSansKannada-Bold.ttf"),
+    ]
+    rules = []
+    for family, weight, filename in specs:
+        fpath = (FONTS_DIR / filename).resolve()
+        if fpath.is_file():
+            rules.append(
+                f"@font-face {{\n"
+                f'  font-family: "{family}";\n'
+                f'  src: url("{fpath.as_uri()}") format("truetype");\n'
+                f"  font-weight: {weight};\n"
+                f"  font-style: normal;\n"
+                f"}}"
+            )
+    return "\n".join(rules)
 
 
 def _ensure_weasyprint():
@@ -57,64 +85,84 @@ BASE_SHELL = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <style>
+  {{ font_face_css | safe }}
   @page {
     size: {{ page_size | default("A4 portrait") }};
     margin: 22mm 14mm 18mm 14mm;
     @top-left {
       content: "SevaConnect NGO Foundation • सेवाकनेक्ट";
-      font-family: "Nirmala UI", "Mangal", "Noto Sans Devanagari", sans-serif;
+      font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
       font-size: 8.5pt;
       color: #0f766e;
       font-weight: bold;
     }
     @top-right {
       content: "{{ doc_title }}";
-      font-family: "Nirmala UI", "Mangal", "Noto Sans Devanagari", sans-serif;
+      font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
       font-size: 8.5pt;
       color: #475569;
     }
     @bottom-left {
       content: "Generated {{ generated_at }}";
-      font-family: "Nirmala UI", "Mangal", "Noto Sans Devanagari", sans-serif;
+      font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
       font-size: 8pt;
       color: #64748b;
     }
     @bottom-right {
       content: "Page " counter(page) " of " counter(pages);
-      font-family: "Nirmala UI", "Mangal", "Noto Sans Devanagari", sans-serif;
+      font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
       font-size: 8pt;
       color: #64748b;
     }
   }
   * { box-sizing: border-box; }
   body {
-    font-family: "Nirmala UI", "Mangal", "Noto Sans Devanagari", sans-serif;
+    font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
     font-size: 10pt;
     color: #0f172a;
     line-height: 1.45;
     margin: 0;
   }
+  svg, svg text {
+    font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
+  }
   .header-banner {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     border-bottom: 2px solid #0f766e;
     padding-bottom: 10px;
     margin-bottom: 16px;
   }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand img { width: 38px; height: 38px; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand img { width: 38px; height: 38px; flex-shrink: 0; }
   .brand-title { font-size: 14pt; font-weight: bold; color: #0f766e; }
   .brand-sub { font-size: 8.5pt; color: #475569; }
-  .meta-right { text-align: right; font-size: 8.5pt; color: #475569; }
+  .meta-right { text-align: right; font-size: 8.5pt; color: #475569; flex-shrink: 0; }
   h1 { font-size: 15pt; margin: 0 0 6px 0; color: #0f172a; }
   h2 { font-size: 11.5pt; margin: 16px 0 8px 0; color: #0f766e; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 9pt; }
-  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+    font-size: 9pt;
+    table-layout: fixed;
+    word-wrap: break-word;
+  }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
   th { background: #f0fdfa; color: #115e59; font-weight: bold; }
   tr:nth-child(even) td { background: #f8fafc; }
-  .kpi-row { display: flex; gap: 10px; margin: 12px 0; }
-  .kpi { flex: 1; border: 1px solid #99f6e4; background: #f0fdfa; border-radius: 6px; padding: 10px; }
+  .kpi-row { display: flex; align-items: stretch; gap: 10px; margin: 12px 0; }
+  .kpi { flex: 1; min-width: 0; border: 1px solid #99f6e4; background: #f0fdfa; border-radius: 6px; padding: 10px; }
   .kpi-label { font-size: 8pt; color: #475569; text-transform: uppercase; }
   .kpi-val { font-size: 15pt; font-weight: bold; color: #0f766e; margin-top: 2px; }
   .badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 8pt; background: #ccfbf1; color: #115e59; font-weight: bold; }
@@ -128,7 +176,7 @@ BASE_SHELL = """<!DOCTYPE html>
     background: #ffffff;
   }
   .id-grid { display: flex; gap: 14px; align-items: center; margin-top: 10px; }
-  .avatar-box { width: 64px; height: 64px; border-radius: 8px; border: 1px solid #cbd5e1; object-fit: cover; background: #f0fdfa; text-align: center; line-height: 64px; font-weight: bold; font-size: 20pt; color: #0f766e; }
+  .avatar-box { width: 64px; height: 64px; border-radius: 8px; border: 1px solid #cbd5e1; object-fit: cover; background: #f0fdfa; text-align: center; line-height: 64px; font-weight: bold; font-size: 20pt; color: #0f766e; flex-shrink: 0; }
   .cert-frame {
     border: 4px double #0f766e;
     border-radius: 12px;
@@ -147,17 +195,21 @@ BASE_SHELL = """<!DOCTYPE html>
 
 def _render_pdf(doc_title: str, inner_template_str: str, context: dict[str, Any], page_size: str = "A4 portrait") -> bytes:
     weasyprint = _ensure_weasyprint()
-    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    from weasyprint.text.fonts import FontConfiguration
+
+    font_config = FontConfiguration()
+    generated_at = format_ist(utcnow())
     ctx = {
         **context,
         "logo_uri": _logo_data_uri(),
+        "font_face_css": _font_face_css(),
         "doc_title": doc_title,
         "generated_at": generated_at,
         "page_size": page_size,
     }
     body_html = _jinja.from_string(inner_template_str).render(**ctx)
     full_html = _jinja.from_string(BASE_SHELL).render(**ctx, body_html=body_html)
-    return weasyprint.HTML(string=full_html).write_pdf()
+    return weasyprint.HTML(string=full_html).write_pdf(font_config=font_config)
 
 
 HEADER_BLOCK = """
@@ -420,9 +472,9 @@ def render_impact_report_pdf(summary: dict, cause_rows: list[dict], top_voluntee
     <h2>Impact Breakdown by Cause</h2>
     <svg width="100%" height="{{ cause_rows|length * 28 + 14 }}" xmlns="http://www.w3.org/2000/svg">
       {% for c in cause_rows %}
-      <text x="0" y="{{ loop.index0 * 28 + 18 }}" font-size="10" fill="#0f172a">{{ c.cause }}</text>
+      <text x="0" y="{{ loop.index0 * 28 + 18 }}" font-size="10" font-family='"Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif' fill="#0f172a">{{ c.cause }}</text>
       <rect x="135" y="{{ loop.index0 * 28 + 6 }}" width="{{ c.bar_width }}" height="16" rx="4" fill="#0f766e" />
-      <text x="{{ 142 + c.bar_width }}" y="{{ loop.index0 * 28 + 18 }}" font-size="9.5" fill="#475569">{{ c.hours }} hrs ({{ c.events }} events)</text>
+      <text x="{{ 142 + c.bar_width }}" y="{{ loop.index0 * 28 + 18 }}" font-size="9.5" font-family='"Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif' fill="#475569">{{ c.hours }} hrs ({{ c.events }} events)</text>
       {% endfor %}
     </svg>
     <h2>Top Volunteers</h2>
@@ -444,6 +496,81 @@ def render_impact_report_pdf(summary: dict, cause_rows: list[dict], top_voluntee
             "top_volunteers": top_volunteers,
             "period_label": period_label,
         },
+    )
+
+
+def render_audit_logs_pdf(logs: list[dict], filters_desc: str) -> bytes:
+    """Render immutable audit trail entries (including before/after snapshots) to PDF."""
+    rows: list[dict[str, str]] = []
+    for entry in logs:
+        ts = entry.get("created_at")
+        if isinstance(ts, datetime):
+            ts_str = format_ist(ts)
+        else:
+            ts_str = str(ts or "—")
+
+        actor_role = entry.get("actor_role") or "system"
+        actor_id = entry.get("actor_id") or "—"
+        actor_str = f"{actor_role}: {actor_id}"
+
+        res_type = entry.get("resource_type") or "—"
+        res_id = entry.get("resource_id") or ""
+        resource_str = f"{res_type} ({res_id})" if res_id else res_type
+
+        parts: list[str] = []
+        if entry.get("before_value") is not None or entry.get("after_value") is not None:
+            before_json = json.dumps(entry.get("before_value"), default=str, ensure_ascii=False)
+            after_json = json.dumps(entry.get("after_value"), default=str, ensure_ascii=False)
+            parts.append(f"Before: {before_json} -> After: {after_json}")
+        details = entry.get("details")
+        if details:
+            parts.append(f"Details: {json.dumps(details, default=str, ensure_ascii=False)}")
+        if entry.get("ip_address"):
+            parts.append(f"IP: {entry['ip_address']}")
+
+        rows.append(
+            {
+                "timestamp": ts_str,
+                "actor": actor_str,
+                "action": str(entry.get("action") or "—"),
+                "resource": resource_str,
+                "changes": " | ".join(parts) if parts else "—",
+            }
+        )
+
+    tpl = HEADER_BLOCK + """
+    <h1>System Audit Logs • ऑडिट लॉग रिपोर्ट</h1>
+    <p style="font-size:9pt;color:#475569;">Filters: {{ filters_desc or "All" }} • Entries: {{ rows | length }}</p>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:18%;">Timestamp (IST)</th>
+          <th style="width:16%;">Actor</th>
+          <th style="width:16%;">Action</th>
+          <th style="width:16%;">Resource</th>
+          <th style="width:34%;">Details / Before &amp; After</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.timestamp }}</td>
+          <td>{{ r.actor }}</td>
+          <td><strong>{{ r.action }}</strong></td>
+          <td>{{ r.resource }}</td>
+          <td>{{ r.changes }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" style="text-align:center;color:#64748b;">No audit logs matched the selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    """
+    return _render_pdf(
+        "Audit Logs Report",
+        tpl,
+        {"rows": rows, "filters_desc": filters_desc},
+        page_size="A4 landscape",
     )
 
 

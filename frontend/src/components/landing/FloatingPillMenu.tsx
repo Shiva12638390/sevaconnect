@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { useLenis } from "lenis/react";
 import { ArrowUpRight, Compass, Layers, MessageSquareQuote, Sparkles } from "lucide-react";
+import { useLenis } from "../../lib/lenis";
 
 export function FloatingPillMenu() {
   const lenis = useLenis();

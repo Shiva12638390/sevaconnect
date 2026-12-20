@@ -3,8 +3,15 @@ import { useTranslation } from "react-i18next";
 import { Lock, Star } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
-import { formatCountLabel } from "../../lib/formatters";
+import { formatCountLabel, formatIndianDateTime } from "../../lib/formatters";
+import {
+  feedbackSchema,
+  sanitizeText,
+  VALIDATION_LIMITS,
+  zodToValidationResult
+} from "../../lib/schemas";
 import { MotionButton } from "../motion/MotionPrimitives";
+import { useToast } from "../ui/ToastProvider";
 
 interface FeedbackSummary {
   event_id: string;
@@ -33,6 +40,7 @@ export function EventFeedbackPanel({
 }) {
   const { user } = useAuth();
   const { t } = useTranslation();
+  const { toast } = useToast();
   const [summary, setSummary] = useState<FeedbackSummary | null>(null);
   const [rating, setRating] = useState(5);
   const [orgRating, setOrgRating] = useState(5);
@@ -42,6 +50,14 @@ export function EventFeedbackPanel({
   const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const feedbackCheck = zodToValidationResult(feedbackSchema, {
+    rating,
+    organizationRating: orgRating,
+    safetyRating,
+    comment,
+    anonymous
+  });
 
   const loadSummary = async () => {
     if (!user) return;
@@ -61,23 +77,32 @@ export function EventFeedbackPanel({
     e.preventDefault();
     setError("");
     setStatusMsg("");
+    if (!feedbackCheck.valid) {
+      setError(feedbackCheck.firstError);
+      toast({ message: feedbackCheck.firstError, tone: "error" });
+      return;
+    }
     setSubmitting(true);
     try {
+      const cleanedComment = sanitizeText(comment);
       const res = await apiFetch<{ message: string }>(`/events/${eventId}/feedback`, {
         method: "POST",
         body: JSON.stringify({
           rating,
           organization_rating: orgRating,
           safety_rating: safetyRating,
-          comment,
+          comment: cleanedComment,
           anonymous
         })
       });
       setStatusMsg(res.message);
+      toast({ message: res.message, tone: "success" });
       setComment("");
       await loadSummary();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not submit feedback.");
+      const msg = err instanceof ApiError ? err.message : "Could not submit feedback.";
+      setError(msg);
+      toast({ message: msg, tone: "error" });
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +111,7 @@ export function EventFeedbackPanel({
   if (!user) return null;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+    <div className="glass-card p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Star className="h-5 w-5 text-amber-500" />
@@ -119,10 +144,17 @@ export function EventFeedbackPanel({
           ) : summary.comments.length > 0 ? (
             <div className="space-y-2">
               {summary.comments.map((c) => (
-                <div key={c.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
-                  <div className="flex items-center justify-between font-semibold">
-                    <span>{c.author}</span>
-                    <span className="text-amber-600 dark:text-amber-400">{"★".repeat(c.rating)}</span>
+                <div key={c.id} className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/80">
+                  <div className="flex min-w-0 items-center justify-between gap-2 font-semibold">
+                    <span title={c.author} className="min-w-0 truncate">{c.author}</span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {c.created_at && (
+                        <span className="font-normal text-[11px] text-slate-500 dark:text-slate-400">
+                          {formatIndianDateTime(c.created_at)}
+                        </span>
+                      )}
+                      <span className="text-amber-600 dark:text-amber-400">{"★".repeat(c.rating)}</span>
+                    </div>
                   </div>
                   <p className="mt-1 text-slate-700 [overflow-wrap:anywhere] dark:text-slate-300">{c.comment}</p>
                 </div>
@@ -161,14 +193,15 @@ export function EventFeedbackPanel({
           <div className="space-y-1">
             <textarea
               value={comment}
-              onChange={(e) => setComment(e.target.value.slice(0, 1000))}
+              onChange={(e) => setComment(e.target.value.slice(0, VALIDATION_LIMITS.feedbackCommentMax))}
               rows={2}
-              maxLength={1000}
+              maxLength={VALIDATION_LIMITS.feedbackCommentMax}
               placeholder="Share constructive notes (visible only to staff/admin)..."
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
             />
-            <div className="flex justify-end text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-              {comment.length} / 1000
+            <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="text-rose-600 dark:text-rose-400">{feedbackCheck.errors.comment || ""}</span>
+              <span>{comment.length} / {VALIDATION_LIMITS.feedbackCommentMax}</span>
             </div>
           </div>
 
@@ -184,7 +217,7 @@ export function EventFeedbackPanel({
             </label>
             <MotionButton
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !feedbackCheck.valid}
               className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
               {submitting ? "Submitting..." : "Submit Feedback"}

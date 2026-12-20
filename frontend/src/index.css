@@ -1,24 +1,32 @@
 @import "leaflet/dist/leaflet.css";
 @import "lenis/dist/lenis.css";
 
-/* Self-hosted Latin variable fonts (only normal style & used weight ranges) */
+/* Self-hosted editorial & technical fonts */
 @font-face {
-  font-family: "Plus Jakarta Sans";
+  font-family: "Bricolage Grotesque";
   font-style: normal;
   font-display: swap;
   font-weight: 400 800;
-  src: url("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2")
-    format("woff2-variations");
+  font-stretch: 100%;
+  src: url("/fonts/bricolage-grotesque-400_800-normal.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Fraunces";
+  font-family: "Newsreader";
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
-  src: url("@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2")
-    format("woff2-variations");
+  font-weight: 400 600;
+  src: url("/fonts/newsreader-400_600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400 600;
+  src: url("/fonts/newsreader-400_600-italic.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
@@ -111,6 +119,8 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    caret-color: hsl(var(--primary));
+    text-underline-offset: 0.22em;
     overflow-x: clip;
     max-width: 100%;
   }
@@ -144,6 +154,187 @@
 
   .surface-elevated {
     @apply min-w-0 rounded-2xl border border-border bg-[hsl(var(--surface-elevated))] text-card-foreground shadow-md;
+  }
+
+  /* Frosted glass card preserving readable contrast in both light and dark modes */
+  .glass-card {
+    @apply min-w-0 rounded-2xl border border-slate-200/80 bg-white/80 text-slate-900 shadow-lg backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/75 dark:text-slate-100;
+  }
+}
+
+@layer utilities {
+  /* 8px rhythm spacing helpers */
+  .space-rhythm-1 > * + * {
+    margin-top: 8px;
+  }
+  .space-rhythm-2 > * + * {
+    margin-top: 16px;
+  }
+  .space-rhythm-3 > * + * {
+    margin-top: 24px;
+  }
+  .space-rhythm-4 > * + * {
+    margin-top: 32px;
+  }
+  .gap-rhythm-1 {
+    gap: 8px;
+  }
+  .gap-rhythm-2 {
+    gap: 16px;
+  }
+  .gap-rhythm-3 {
+    gap: 24px;
+  }
+  .p-rhythm-1 {
+    padding: 8px;
+  }
+  .p-rhythm-2 {
+    padding: 16px;
+  }
+  .p-rhythm-3 {
+    padding: 24px;
+  }
+
+  /* PeachWeb-inspired motion primitives */
+  .peach-dotted-spinner {
+    width: 48px;
+    height: 48px;
+    border: 4px dotted rgba(255, 255, 255, 0.85);
+    border-radius: 9999px;
+    box-sizing: border-box;
+    animation: peach-rotate 3.5s linear infinite;
+  }
+
+  .peach-marquee-track {
+    display: flex;
+    width: max-content;
+    will-change: transform;
+    animation: peach-marquee-scroll 28s linear infinite;
+  }
+
+  .peach-marquee-wrap:hover .peach-marquee-track {
+    animation-play-state: paused;
+  }
+
+  .peach-orb-float {
+    animation: peach-orb-drift 11s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  }
+
+  /* Awwwards/Motion-verb hover treatments (fine pointers & focus-visible only) */
+  .seva-nav-draw {
+    background: linear-gradient(currentColor 0 0) left bottom / 0% 1.5px no-repeat;
+    padding-bottom: 2px;
+    transition: background-size 0.42s cubic-bezier(0.165, 0.84, 0.44, 1), color 0.2s ease;
+  }
+
+  @media (hover: hover) {
+    .seva-nav-draw:hover {
+      background-size: 100% 1.5px;
+    }
+  }
+
+  .seva-nav-draw:focus-visible,
+  .seva-nav-draw[aria-current="page"] {
+    background-size: 100% 1.5px;
+  }
+
+  .seva-link-rise {
+    text-decoration: none;
+    background: linear-gradient(hsl(var(--accent) / 0.42) 0 0) left bottom / 100% 1.5px no-repeat;
+    padding-bottom: 1px;
+    transition: background-size 0.36s cubic-bezier(0.165, 0.84, 0.44, 1), color 0.2s ease;
+  }
+
+  @media (hover: hover) {
+    .seva-link-rise:hover {
+      background-size: 100% 0.35em;
+    }
+  }
+
+  .seva-link-rise:focus-visible {
+    background-size: 100% 0.35em;
+  }
+
+  .seva-roll {
+    display: inline-grid;
+    overflow: clip;
+  }
+
+  .seva-roll > span {
+    grid-area: 1 / 1;
+    transition: transform 0.44s cubic-bezier(0.165, 0.84, 0.44, 1);
+  }
+
+  .seva-roll > span + span {
+    transform: translateY(110%);
+  }
+
+  @media (hover: hover) {
+    .group:hover .seva-roll > span,
+    .seva-roll:hover > span {
+      transform: translateY(-110%);
+    }
+    .group:hover .seva-roll > span + span,
+    .seva-roll:hover > span + span {
+      transform: translateY(0);
+    }
+  }
+
+  .group:focus-visible .seva-roll > span,
+  .seva-roll:focus-visible > span {
+    transform: translateY(-110%);
+  }
+
+  .group:focus-visible .seva-roll > span + span,
+  .seva-roll:focus-visible > span + span {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seva-nav-draw,
+  .seva-link-rise,
+  .seva-roll > span {
+    transition: none !important;
+    transform: none !important;
+  }
+  .seva-roll > span + span {
+    visibility: hidden;
+  }
+}
+
+@keyframes peach-rotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes peach-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes peach-orb-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(2%, -3%, 0) scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peach-dotted-spinner,
+  .peach-marquee-track,
+  .peach-orb-float {
+    animation: none !important;
   }
 }
 

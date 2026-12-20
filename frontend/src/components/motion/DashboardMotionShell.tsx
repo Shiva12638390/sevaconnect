@@ -1,5 +1,5 @@
 import React from "react";
-import { MotionConfig } from "framer-motion";
+import { MotionConfig } from "motion/react";
 import { PageTransition } from "./MotionPrimitives";
 
 export function DashboardMotionShell({
