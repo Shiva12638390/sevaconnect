@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { apiFetch, ApiError } from "../../api/client";
 import { AuthLenisStage } from "../../components/auth/AuthLenisStage";
+import { CommunityFigureBackdrop } from "../../components/auth/CommunityFigureBackdrop";
 import { AnimatedCard, PageTransition } from "../../components/motion/MotionPrimitives";
 import { QrScannerBox } from "../../components/qr/QrScannerBox";
 import { Button } from "../../components/ui/button";
@@ -236,16 +237,14 @@ export function LoginPage() {
 
   return (
     <AuthLenisStage>
+      <CommunityFigureBackdrop />
       <PageTransition>
-        <div className="relative mx-auto grid w-full min-w-0 max-w-5xl items-start gap-8 py-6 sm:py-10 lg:grid-cols-12 lg:items-center">
-          {/* Single subtle brand glow behind sign-in card */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute right-6 top-12 -z-10 h-72 w-72 rounded-full bg-[#3FBFAD]/12 blur-3xl lg:right-24"
-          />
-
+        <div
+          id="login-stage"
+          className="relative z-10 mx-auto grid min-h-[calc(100svh-5rem)] w-full min-w-0 max-w-5xl items-end gap-8 py-6 sm:py-10 lg:grid-cols-12 lg:items-center"
+        >
         {/* Left Brand Context Panel */}
-        <AnimatedCard className="hidden space-y-6 rounded-3xl border border-border bg-gradient-to-br from-[#07181c] via-[#0b2328] to-[#0B0F10] p-8 text-[#F5F7F7] shadow-lg lg:col-span-5 lg:block">
+        <AnimatedCard className="hidden space-y-6 rounded-3xl border border-white/15 bg-[#0B1416]/75 p-8 text-[#F5F7F7] shadow-2xl backdrop-blur-md lg:col-span-5 lg:block">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#3FBFAD]/40 bg-[#0B0F10]/70 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-[#3FBFAD]">
             <ShieldCheck className="h-3.5 w-3.5 text-[#F28C28]" aria-hidden="true" />
             <span>Volunteer &amp; Coordinator Access</span>
@@ -276,9 +275,9 @@ export function LoginPage() {
           </ul>
         </AnimatedCard>
 
-        {/* Right Auth Card */}
-        <div className="mx-auto w-full max-w-md lg:col-span-7">
-          <Card className="w-full border-border/90 shadow-xl">
+        {/* Right Auth Card — leaves upper showcase window open on mobile so the glowing heart & people shine clearly */}
+        <div className="mx-auto w-full max-w-md pt-60 sm:pt-72 lg:col-span-7 lg:pt-0">
+          <Card className="w-full border-white/25 bg-white/90 shadow-2xl backdrop-blur-xl dark:border-white/15 dark:bg-[#0D1A1E]/85">
             <CardContent className="p-6 sm:p-8">
               <div className="mb-6 min-w-0 text-center">
                 <img
@@ -633,16 +632,16 @@ export function LoginPage() {
             </CardContent>
           </Card>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-full border border-white/15 bg-[#0B1416]/70 px-4 py-2 text-xs text-slate-200 backdrop-blur-md">
             <span>Need help signing in?</span>
             <button
               type="button"
               onClick={() => setForgotOpen(true)}
-              className="font-medium text-foreground/85 hover:text-primary hover:underline"
+              className="font-semibold text-[#7CE8DA] hover:text-[#F28C28] hover:underline"
             >
               Reset password
             </button>
-            <Link to="/nearby" className="font-medium text-foreground/85 hover:text-primary hover:underline">
+            <Link to="/nearby" className="font-semibold text-[#7CE8DA] hover:text-[#F28C28] hover:underline">
               Browse nearby opportunities
             </Link>
           </div>

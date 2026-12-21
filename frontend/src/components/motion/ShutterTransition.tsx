@@ -379,7 +379,7 @@ export function ShutterTransition({
         aria-hidden="true"
         data-shutter-variant="band"
         data-shutter-state={bandRevealed ? "idle" : "covering"}
-        className={`pointer-events-none relative h-12 w-full select-none overflow-hidden bg-[#0B0F10] sm:h-14 ${className}`}
+        className={`pointer-events-none relative h-12 w-full select-none overflow-hidden bg-[#0B1416] sm:h-14 ${className}`}
       >
         <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-[#3FBFAD]/45 to-transparent" />
         <div className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2.5">
@@ -400,7 +400,7 @@ export function ShutterTransition({
                 barRefs.current[idx] = el;
               }}
               data-shutter-bar={idx}
-              className="h-full w-full border-r border-[#3FBFAD]/45 bg-[#0B0F10] shadow-[inset_0_-1px_0_rgba(63,191,173,0.22)] will-change-transform"
+              className="h-full w-full border-r border-[#3FBFAD]/45 bg-[#0B1416] shadow-[inset_0_-1px_0_rgba(63,191,173,0.22)] will-change-transform"
               style={{ transform: bandRevealed ? "translateY(-100%)" : "translateY(0%)" }}
             />
           ))}
@@ -440,7 +440,7 @@ export function ShutterTransition({
               barRefs.current[idx] = el;
             }}
             data-shutter-bar={idx}
-            className="h-full w-full border-r border-[#3FBFAD]/45 bg-[#0B0F10] shadow-[inset_0_1px_0_rgba(63,191,173,0.22),inset_0_-1px_0_rgba(63,191,173,0.22)] will-change-transform"
+            className="h-full w-full border-r border-[#3FBFAD]/45 bg-[#0B1416] shadow-[inset_0_1px_0_rgba(63,191,173,0.22),inset_0_-1px_0_rgba(63,191,173,0.22)] will-change-transform"
             style={{ transform: defaultBarTransform }}
           />
         ))}

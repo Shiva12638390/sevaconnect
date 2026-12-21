@@ -142,14 +142,13 @@ function BlurGlassMagneticLink({
   useEffect(() => {
     const el = linkRef.current;
     if (!el || reducedMotion || typeof window === "undefined") return;
-    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    if (!window.matchMedia("(any-hover: hover) and (any-pointer: fine)").matches) return;
 
     const xTo = gsap.quickTo(el, "x", { duration: 0.3, ease: "power3.out" });
     const yTo = gsap.quickTo(el, "y", { duration: 0.3, ease: "power3.out" });
     let pulling = false;
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
       const rect = el.getBoundingClientRect();
       const nearX = Math.max(rect.left, Math.min(e.clientX, rect.right));
       const nearY = Math.max(rect.top, Math.min(e.clientY, rect.bottom));
@@ -275,20 +274,20 @@ function LandingPageContent() {
   useEffect(() => {
     const syncHeaderTone = () => {
       const heroEl = document.getElementById("hero");
-      const showcaseEl = document.getElementById("impact-showcase");
+      const showcaseIds = ["impact-showcase", "impact-showcase-2", "impact-showcase-3"];
       const probeY = 80;
       const inHero = heroEl
         ? (() => {
             const r = heroEl.getBoundingClientRect();
             return r.top <= probeY && r.bottom > probeY;
           })()
-        : window.scrollY < window.innerHeight * 0.85;
-      const inShowcase = showcaseEl
-        ? (() => {
-            const r = showcaseEl.getBoundingClientRect();
-            return r.top <= probeY && r.bottom > probeY;
-          })()
         : false;
+      const inShowcase = showcaseIds.some((id) => {
+        const el = document.getElementById(id);
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.top <= probeY && r.bottom > probeY;
+      });
       const isDarkBand = inHero ? theme === "dark" : !inShowcase;
       window.dispatchEvent(
         new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: isDarkBand } })
@@ -468,14 +467,111 @@ function LandingPageContent() {
               <PhotoDissolveSlotRegistrar />
             </Suspense>
           ) : null}
+          {!reducedMotion ? (
+            <Suspense fallback={null}>
+              <PhotoDissolveSlotRegistrar
+                id="photo-dissolve-2"
+                sectionId="impact-showcase-2"
+                imageUrl="/images/ngo-field-education.jpg"
+                priority={8}
+              />
+            </Suspense>
+          ) : null}
+          {!reducedMotion ? (
+            <Suspense fallback={null}>
+              <PhotoDissolveSlotRegistrar
+                id="photo-dissolve-3"
+                sectionId="impact-showcase-3"
+                imageUrl="/images/ngo-field-health.jpg"
+                priority={9}
+              />
+            </Suspense>
+          ) : null}
         </StageErrorBoundary>
       ) : null}
 
       <main id="main-content" tabIndex={-1} className="relative z-10 outline-none">
-        {/* 1. HERO STAGE — Full-height sweeping arcs, single subtle wordmark glow, clear tagline & CTAs */}
+        {/* 1. FIRST VIEW: THREE VOLUNTEERS HOLDING A HEART (interactive pointer/touch hole right on load) */}
+        <section
+          id="who-we-are"
+          className="relative flex min-h-[100svh] items-end overflow-hidden px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-72 sm:px-8 sm:pb-36 lg:items-center lg:py-[clamp(80px,10vw,120px)]"
+        >
+          {/* Scrims keep #F5F7F7 legible on mobile (bottom-up) and desktop (left-to-right) without muting the silhouette */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 lg:hidden"
+            style={{
+              background: reducedMotion
+                ? "radial-gradient(400px circle at 50% 34%, rgba(63, 191, 173, 0.14), transparent 62%), radial-gradient(260px circle at 50% 24%, rgba(242, 140, 40, 0.11), transparent 60%), linear-gradient(180deg, rgba(11, 20, 22, 0.10) 0%, rgba(11, 20, 22, 0.68) 54%, rgba(11, 20, 22, 0.96) 80%)"
+                : "linear-gradient(180deg, rgba(11, 20, 22, 0.0) 0%, rgba(11, 20, 22, 0.12) 46%, rgba(11, 20, 22, 0.84) 68%, rgba(11, 20, 22, 0.95) 100%)"
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 hidden lg:block"
+            style={{
+              background: reducedMotion
+                ? "radial-gradient(560px circle at 72% 52%, rgba(63, 191, 173, 0.14), transparent 62%), radial-gradient(360px circle at 68% 36%, rgba(242, 140, 40, 0.11), transparent 60%), linear-gradient(90deg, rgba(11, 20, 22, 0.86) 0%, rgba(11, 20, 22, 0.34) 58%, rgba(11, 20, 22, 0.10) 100%)"
+                : "linear-gradient(90deg, rgba(11, 20, 22, 0.80) 0%, rgba(11, 20, 22, 0.30) 48%, rgba(11, 20, 22, 0.0) 80%)"
+            }}
+          />
+
+          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-center lg:gap-10">
+            {/* Open upper showcase space on desktop; mobile uses pt-72 above the pill */}
+            <div className="hidden lg:order-2 lg:col-span-5 lg:block lg:min-h-[420px]" aria-hidden="true" />
+
+            <div className="flex flex-col items-start space-y-4 sm:space-y-5 lg:order-1 lg:col-span-7 lg:space-y-6">
+              <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/15 bg-[#0B1416]/75 px-3 py-1 backdrop-blur-md sm:gap-2.5 sm:px-4 sm:py-1.5">
+                <span className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
+                  <span className="h-2 w-2 rounded-full bg-[#3FBFAD]" />
+                  <span className="h-2 w-2 rounded-full bg-[#F28C28]" />
+                </span>
+                <span className="whitespace-nowrap text-xs font-semibold uppercase tracking-[0.08em] text-[#E5ECEC] sm:text-sm sm:tracking-[0.1em]">
+                  SevaConnect · Community Network
+                </span>
+              </div>
+
+              <div className="space-y-2.5 sm:space-y-3">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#3FBFAD] sm:text-sm">
+                  Who we are
+                </p>
+                <RevealText
+                  as="h1"
+                  tokens={[
+                    { text: "People first." },
+                    { text: "Verified impact.", highlight: true }
+                  ]}
+                  className="font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-[#F5F7F7] drop-shadow-[0_6px_28px_rgba(11,15,16,0.92)] sm:text-6xl lg:text-7xl"
+                />
+              </div>
+
+              <p className="max-w-xl text-base leading-relaxed text-[#E3ECEE] drop-shadow-[0_2px_16px_rgba(11,15,16,0.9)] sm:text-lg">
+                Neighbors, student chapters, and vetted NGOs united on one trusted ground record—so every hour served counts where it matters most.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1 sm:gap-4 sm:pt-2">
+                <MagneticButton variant="primary" to="/register" cursorLabel="Apply">
+                  Apply to Volunteer
+                </MagneticButton>
+                <BlurGlassMagneticLink to="/nearby" cursorLabel="Explore" ariaLabel="Explore drives">
+                  Explore drives
+                </BlurGlassMagneticLink>
+                <button
+                  type="button"
+                  onClick={() => smoothScrollTo("#hero")}
+                  className="inline-flex h-12 items-center gap-2 rounded-full border border-white/20 bg-[#0B1416]/70 px-5 text-sm font-semibold text-[#E5ECEC] backdrop-blur-md transition hover:border-[#3FBFAD] hover:text-[#3FBFAD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
+                >
+                  <span>Scroll to begin ↓</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. BRAND WORDMARK STAGE — Loads directly underneath & overlaps seamlessly */}
         <section
           id="hero"
-          className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-[#FAFDFC] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-20 text-[#0B1719] transition-colors duration-300 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-24"
+          className="relative z-10 -mt-6 flex min-h-[92svh] w-full flex-col justify-between overflow-hidden rounded-t-[2rem] border-t border-[#0B1416]/10 bg-[#FAFDFC] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-20 text-[#0B1719] shadow-[0_-18px_48px_rgba(0,0,0,0.35)] transition-colors duration-300 dark:border-white/10 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-24"
         >
           {/* Single soft low-opacity glow directly behind the wordmark (no giant center blob) */}
           <div
@@ -527,7 +623,7 @@ function LandingPageContent() {
                   style={{ transformOrigin: "center center" }}
                 >
                   <TextPressureHeading
-                    as="h1"
+                    as="h2"
                     text="SevaConnect"
                     minWeight={180}
                     maxWeight={900}
@@ -587,85 +683,18 @@ function LandingPageContent() {
             <div className="flex w-full items-center justify-between gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => smoothScrollTo("#who-we-are")}
+                onClick={() => smoothScrollTo("#nearby-section")}
                 className="whitespace-nowrap text-xs font-semibold tracking-[0.12em] text-[#284245] transition hover:text-[#0D6B61] dark:text-[#9CA8AA] dark:hover:text-[#3FBFAD] sm:text-sm"
               >
                 Scroll to Explore
               </button>
               <button
                 type="button"
-                onClick={() => smoothScrollTo("#who-we-are")}
+                onClick={() => smoothScrollTo("#nearby-section")}
                 className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[#0D4F49]/30 bg-[#0B2225] px-3.5 py-2 text-xs font-semibold tracking-[0.04em] text-white shadow-md transition duration-300 hover:border-[#3FBFAD] hover:text-[#7CE8DA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] dark:border-white/20 dark:bg-[#11171A]/90 sm:px-4 sm:text-sm"
               >
-                <span>Scroll down &amp; dive in ↓</span>
+                <span>Explore nearby drives ↓</span>
               </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. WHO WE ARE — Overlapping editorial display over the shared community silhouette stage */}
-        <section
-          id="who-we-are"
-          className="relative flex min-h-[min(100vh,860px)] items-end overflow-hidden border-t border-white/10 px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-72 sm:px-8 lg:items-center lg:py-[clamp(64px,10vw,120px)]"
-        >
-          {/* Scrims keep #F5F7F7 legible on mobile (bottom-up) and desktop (left-to-right) without muting the silhouette */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 lg:hidden"
-            style={{
-              background: reducedMotion
-                ? "radial-gradient(400px circle at 50% 34%, rgba(63, 191, 173, 0.14), transparent 62%), radial-gradient(260px circle at 50% 24%, rgba(242, 140, 40, 0.11), transparent 60%), linear-gradient(180deg, rgba(11, 15, 16, 0.12) 0%, rgba(11, 15, 16, 0.72) 52%, rgba(11, 15, 16, 0.96) 78%)"
-                : "linear-gradient(180deg, rgba(11, 15, 16, 0.0) 0%, rgba(11, 15, 16, 0.12) 44%, rgba(11, 15, 16, 0.88) 66%, rgba(11, 15, 16, 0.96) 100%)"
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 hidden lg:block"
-            style={{
-              background: reducedMotion
-                ? "radial-gradient(560px circle at 72% 52%, rgba(63, 191, 173, 0.14), transparent 62%), radial-gradient(360px circle at 68% 36%, rgba(242, 140, 40, 0.11), transparent 60%), linear-gradient(90deg, rgba(11, 15, 16, 0.88) 0%, rgba(11, 15, 16, 0.35) 58%, rgba(11, 15, 16, 0.12) 100%)"
-                : "linear-gradient(90deg, rgba(11, 15, 16, 0.82) 0%, rgba(11, 15, 16, 0.32) 48%, rgba(11, 15, 16, 0.0) 80%)"
-            }}
-          />
-
-          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-center lg:gap-10">
-            {/* Open upper showcase space on desktop; mobile uses pt-72 above the pill */}
-            <div className="hidden lg:order-2 lg:col-span-5 lg:block lg:min-h-[420px]" aria-hidden="true" />
-
-            <div className="flex flex-col items-start space-y-4 sm:space-y-5 lg:order-1 lg:col-span-7 lg:space-y-6">
-              <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/15 bg-[#0B0F10]/75 px-3 py-1 backdrop-blur-md sm:gap-2.5 sm:px-4 sm:py-1.5">
-                <span className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
-                  <span className="h-2 w-2 rounded-full bg-[#3FBFAD]" />
-                  <span className="h-2 w-2 rounded-full bg-[#F28C28]" />
-                </span>
-                <span className="whitespace-nowrap text-xs font-semibold uppercase tracking-[0.08em] text-[#E5ECEC] sm:text-sm sm:tracking-[0.1em]">
-                  SevaConnect · Community Network
-                </span>
-              </div>
-
-              <div className="space-y-2.5 sm:space-y-3">
-                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#3FBFAD] sm:text-sm">
-                  Who we are
-                </p>
-                <RevealText
-                  as="h2"
-                  tokens={[
-                    { text: "People first." },
-                    { text: "Verified impact.", highlight: true }
-                  ]}
-                  className="font-display text-3xl font-extrabold leading-[1.05] tracking-tight text-[#F5F7F7] drop-shadow-[0_6px_28px_rgba(11,15,16,0.92)] sm:text-6xl lg:text-7xl"
-                />
-              </div>
-
-              <p className="max-w-xl text-sm leading-relaxed text-[#E3ECEE] drop-shadow-[0_2px_16px_rgba(11,15,16,0.9)] sm:text-lg">
-                Neighbors, student chapters, and vetted NGOs united on one trusted ground record—so every hour served counts where it matters most.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-4 pt-1 sm:pt-2">
-                <BlurGlassMagneticLink to="/nearby" cursorLabel="Explore" ariaLabel="Explore drives">
-                  Explore drives
-                </BlurGlassMagneticLink>
-              </div>
             </div>
           </div>
         </section>
@@ -829,58 +858,98 @@ function LandingPageContent() {
           </div>
         </section>
 
-        {/* 4. FIELD IMPACT SHOWCASE — Light #F4F6F6 band framing the scroll-linked field photo */}
+        {/* 4. FIELD IMPACT SHOWCASE — Three sequential scroll-linked field photo dissolves */}
         <ShutterTransition variant="band" className="border-t border-white/10" />
-        <section
-          id="impact-showcase"
-          data-dissolve-progress="0.000"
-          className={`relative min-h-[165vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
-        >
-          <div className="sticky top-16 flex h-[calc(100svh-4rem)] flex-col items-center justify-center gap-4 px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 sm:gap-5 sm:px-8">
-            <div className="mx-auto max-w-3xl space-y-1.5 text-center">
-              <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0A5C53] sm:text-sm">
-                Field Impact in Focus
-              </div>
-              <h2 className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#0B0F10] sm:text-5xl">
-                From local drives to{" "}
-                <span className="font-serif font-medium italic text-[#0A5C53]">lasting proof</span>
-              </h2>
-            </div>
-
-            {/* Large centered 3:2 anchor window showing the full NGO photo sharply at 0% */}
-            <div
-              data-photo-dissolve-anchor=""
-              className="relative flex aspect-[3/2] w-full max-w-[min(94vw,880px)] items-center justify-center sm:max-h-[56vh]"
+        {[
+          {
+            id: "impact-showcase",
+            eyebrow: "Field Impact in Focus · 01 / 03",
+            lead: "From local drives to",
+            accent: "lasting proof",
+            src: "/images/ngo-field-impact.jpg",
+            alt: "Volunteers planting saplings together beside a lake during a community field drive",
+            stats: "18,450+ verified hours · 120+ NGO chapters · 340+ neighborhood drives",
+            cta: "Explore Nearby Drives",
+            to: "/nearby"
+          },
+          {
+            id: "impact-showcase-2",
+            eyebrow: "Education & Mentoring · 02 / 03",
+            lead: "From weekend lessons to",
+            accent: "lasting futures",
+            src: "/images/ngo-field-education.jpg",
+            alt: "Young adult volunteers leading an outdoor courtyard reading and science mentoring circle with smiling students",
+            stats: "4,200+ mentoring hours · 48+ learning hubs · 1,650+ students supported",
+            cta: "View Education Drives",
+            to: "/events"
+          },
+          {
+            id: "impact-showcase-3",
+            eyebrow: "Community Health · 03 / 03",
+            lead: "From neighborhood care to",
+            accent: "trusted records",
+            src: "/images/ngo-field-health.jpg",
+            alt: "Community health volunteers assisting elderly residents and a family at a bright open-air vision checkup camp",
+            stats: "3,750+ clinic hours · 62+ health camps · 9,400+ families guided",
+            cta: "Find Health Camps",
+            to: "/nearby"
+          }
+        ].map((item, idx) => (
+          <div key={item.id}>
+            {idx > 0 ? <ShutterTransition variant="band" className="border-t border-[#0B0F10]/15" /> : null}
+            <section
+              id={item.id}
+              data-dissolve-progress="0.000"
+              className={`relative min-h-[120vh] sm:min-h-[140vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
             >
-              <img
-                src="/images/ngo-field-impact.jpg"
-                alt="Volunteers planting saplings together beside a lake during a community field drive"
-                className={`pointer-events-none h-full w-full rounded-xl object-cover ${
-                  reducedMotion ? "rounded-2xl shadow-2xl" : "scale-[1.008] transition-opacity duration-100"
-                }`}
-                style={
-                  reducedMotion
-                    ? undefined
-                    : { opacity: "var(--dissolve-img-opacity, 1)" }
-                }
-              />
-            </div>
+              <div className="sticky top-16 flex min-h-[calc(100svh-4rem)] flex-col items-center justify-center gap-4 px-4 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 sm:gap-5 sm:px-8">
+                <div className="mx-auto max-w-3xl space-y-1.5 text-center">
+                  <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0A5C53] sm:text-sm">
+                    {item.eyebrow}
+                  </div>
+                  <h2 className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#0B0F10] sm:text-5xl">
+                    {item.lead}{" "}
+                    <span className="font-serif font-medium italic text-[#0A5C53]">{item.accent}</span>
+                  </h2>
+                </div>
 
-            <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
-              <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/95 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
-                18,450+ verified hours · 120+ NGO chapters · 340+ neighborhood drives
-              </p>
-              <Link
-                to="/nearby"
-                data-cursor="Explore"
-                className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-[#0B0F10] bg-[#0B0F10] px-5 text-sm font-bold text-[#F5F7F7] shadow-md transition hover:border-[#0A5C53] hover:bg-[#0A5C53] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5C53]"
-              >
-                <span>Explore Nearby Drives</span>
-                <ArrowUpRight className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
-              </Link>
-            </div>
+                {/* Large centered 3:2 anchor window showing the full NGO photo sharply at 0% */}
+                <div
+                  data-photo-dissolve-anchor=""
+                  className="relative flex aspect-[3/2] w-full max-w-[min(94vw,880px)] items-center justify-center sm:max-h-[58vh]"
+                >
+                  <img
+                    src={item.src}
+                    alt={item.alt}
+                    loading={idx === 0 ? "eager" : "lazy"}
+                    className={`pointer-events-none h-full w-full rounded-xl object-cover ${
+                      reducedMotion ? "rounded-2xl shadow-2xl" : "scale-[1.008] transition-opacity duration-100"
+                    }`}
+                    style={
+                      reducedMotion
+                        ? undefined
+                        : { opacity: "var(--dissolve-img-opacity, 1)" }
+                    }
+                  />
+                </div>
+
+                <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
+                  <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/95 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
+                    {item.stats}
+                  </p>
+                  <Link
+                    to={item.to}
+                    data-cursor="Explore"
+                    className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-[#0B0F10] bg-[#0B0F10] px-5 text-sm font-bold text-[#F5F7F7] shadow-md transition hover:border-[#0A5C53] hover:bg-[#0A5C53] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5C53]"
+                  >
+                    <span>{item.cta}</span>
+                    <ArrowUpRight className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            </section>
           </div>
-        </section>
+        ))}
         <ShutterTransition variant="band" className="border-t border-[#0B0F10]/15" />
 
         {/* 5. VERIFIED IMPACT COUNTERS SECTION */}

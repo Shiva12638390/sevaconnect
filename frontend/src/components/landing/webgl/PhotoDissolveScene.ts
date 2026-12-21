@@ -16,6 +16,8 @@ import {
 } from "./photoDissolveMath";
 
 export interface PhotoDissolveSlotOptions {
+  /** Unique slot ID within SharedWebGLStage (defaults to "photo-dissolve") */
+  id?: string;
   /** DOM section IDs that activate rendering of this slot */
   sectionIds?: readonly string[];
   /** DOM element ID whose bounding rect frames the photo plane */
@@ -445,7 +447,7 @@ export function createPhotoDissolveSlot(
   };
 
   return {
-    id: "photo-dissolve",
+    id: options.id ?? "photo-dissolve",
     sectionIds: options.sectionIds ?? DEFAULT_SECTION_IDS,
     usesBloom: false,
     priority: options.priority ?? 4,

@@ -469,7 +469,7 @@ export function SharedWebGLStage({
     let wheelImpulsePx = 0;
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
+      // Unified Pointer Events: mouse, pen, and touch all drive the shared stage
       pointer.ndcX = (e.clientX / Math.max(1, width)) * 2 - 1;
       pointer.ndcY = -((e.clientY / Math.max(1, height)) * 2 - 1);
       pointer.active = true;
@@ -599,9 +599,9 @@ export function SharedWebGLStage({
         bloomPass.enabled = false;
       }
 
-      // Direct renderer.render() path on mobile (< 768px) and non-bloom slots (community-figure, photo-dissolve)
+      // Direct renderer.render() path on mobile (< 768px) and non-bloom slots (community-figure, photo-dissolve*)
       primarySlot.update(frameCtx);
-      renderer.setClearColor(primarySlot.id === "photo-dissolve" ? 0xf4f6f6 : STAGE_BG_HEX, 1);
+      renderer.setClearColor(primarySlot.id.startsWith("photo-dissolve") ? 0xf4f6f6 : STAGE_BG_HEX, 1);
       renderer.render(primarySlot.scene, primarySlot.camera);
     };
 

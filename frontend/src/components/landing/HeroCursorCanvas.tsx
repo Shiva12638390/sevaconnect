@@ -308,27 +308,27 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       dark
         ? {
             tones: [
-              [45, 212, 191], // luminous teal
-              [34, 211, 238], // cyan
-              [251, 146, 60], // ember orange
-              [232, 121, 249] // magenta echo
+              [63, 191, 173],  // brand teal #3FBFAD
+              [124, 232, 218], // soft mint-teal
+              [242, 140, 40],  // brand orange #F28C28
+              [245, 247, 247]  // crisp white #F5F7F7
             ] as const,
-            link: "rgba(45, 212, 191, 0.14)",
-            echoCyan: "rgba(34, 211, 238, 0.68)",
-            echoWarm: "rgba(251, 146, 60, 0.62)",
-            echoMagenta: "rgba(232, 121, 249, 0.56)"
+            link: "rgba(63, 191, 173, 0.14)",
+            echoCyan: "rgba(63, 191, 173, 0)",
+            echoWarm: "rgba(242, 140, 40, 0)",
+            echoMagenta: "rgba(245, 247, 247, 0)"
           }
         : {
             tones: [
               [13, 148, 136], // deep teal-600
-              [8, 145, 178],  // crisp cyan-600
+              [15, 118, 110], // brand dark teal
               [234, 88, 12],  // vivid ember-600
-              [192, 38, 211]  // crisp fuchsia-600
+              [20, 38, 42]    // brand ink #14262A
             ] as const,
             link: "rgba(15, 118, 110, 0.14)",
-            echoCyan: "rgba(6, 182, 212, 0.62)",
-            echoWarm: "rgba(249, 115, 22, 0.58)",
-            echoMagenta: "rgba(217, 70, 239, 0.5)"
+            echoCyan: "rgba(13, 148, 136, 0)",
+            echoWarm: "rgba(234, 88, 12, 0)",
+            echoMagenta: "rgba(20, 38, 42, 0)"
           };
 
     const drawStaticFrame = () => {
@@ -423,40 +423,10 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         sCtx.stroke();
       }
 
-      // Draw chromatic cursor echo trail on main stipple canvas (crisp in light & dark)
+      // Clean round brand-palette particles (zero chromatic RGB split or trails)
       for (let i = trail.length - 1; i >= 0; i--) {
-        const sample = trail[i];
-        sample.age -= 0.032;
-        if (sample.age <= 0) {
-          trail.splice(i, 1);
-          continue;
-        }
-        const a = sample.age;
-        const rBase = (10 + (1 - a) * 20) * (0.7 + Math.min(0.8, sample.speed * 0.015));
-        const offset = (1 - a) * 10 + 3;
-
-        // Teal/Cyan echo offset
-        sCtx.fillStyle = dark
-          ? `rgba(34, 211, 238, ${(a * 0.16).toFixed(3)})`
-          : `rgba(6, 182, 212, ${(a * 0.14).toFixed(3)})`;
-        sCtx.beginPath();
-        sCtx.arc(sample.x - offset, sample.y - offset * 0.4, rBase, 0, Math.PI * 2);
-        sCtx.fill();
-
-        // Orange/Magenta echo offset
-        sCtx.fillStyle = dark
-          ? `rgba(251, 146, 60, ${(a * 0.14).toFixed(3)})`
-          : `rgba(249, 115, 22, ${(a * 0.12).toFixed(3)})`;
-        sCtx.beginPath();
-        sCtx.arc(sample.x + offset, sample.y + offset * 0.4, rBase * 0.9, 0, Math.PI * 2);
-        sCtx.fill();
-
-        sCtx.fillStyle = dark
-          ? `rgba(232, 121, 249, ${(a * 0.11).toFixed(3)})`
-          : `rgba(217, 70, 239, ${(a * 0.09).toFixed(3)})`;
-        sCtx.beginPath();
-        sCtx.arc(sample.x + offset * 1.4, sample.y - offset * 0.3, rBase * 0.72, 0, Math.PI * 2);
-        sCtx.fill();
+        trail[i].age -= 0.04;
+        if (trail[i].age <= 0) trail.splice(i, 1);
       }
 
       // Update and render Echooo stippled particles + chromatic displacement echoes
@@ -512,34 +482,17 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         const copyFade = inCopyBand ? 0.2 : 1;
 
         const disp = Math.hypot(p.x - tx, p.y - ty);
-        if (disp > 1.6) {
-          const echoRadius = Math.min(2.6, p.size * 0.92);
-          const shift = Math.min(9, disp * 0.34);
-
-          // Chromatic cyan echo ghost (Echooo-style split)
-          sCtx.fillStyle = palette.echoCyan;
-          sCtx.beginPath();
-          sCtx.arc(p.x - shift, p.y - shift * 0.35, echoRadius, 0, Math.PI * 2);
-          sCtx.fill();
-
-          // Chromatic orange + magenta echo ghost
-          sCtx.fillStyle = i % 2 === 0 ? palette.echoWarm : palette.echoMagenta;
-          sCtx.beginPath();
-          sCtx.arc(p.x + shift, p.y + shift * 0.35, echoRadius, 0, Math.PI * 2);
-          sCtx.fill();
-        }
-
         const [r, g, b] = palette.tones[p.tone];
-        const alphaBoost = Math.min(0.32, disp * 0.025);
+        const alphaBoost = Math.min(0.28, disp * 0.02);
         sCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(Math.min(1, p.baseAlpha + alphaBoost) * copyFade).toFixed(2)})`;
         sCtx.beginPath();
         sCtx.arc(p.x, p.y, p.size + (p.isHub ? 0.5 : 0), 0, Math.PI * 2);
         sCtx.fill();
       }
 
-      // Subtle low-opacity halo only when the pointer is actively moving (no giant idle center blob)
+      // Subtle low-opacity teal/orange halo only when pointer is active (no purple trail)
       if (pointer.active) {
-        const haloRadius = mobile ? 110 : 150;
+        const haloRadius = mobile ? 105 : 145;
         const haloGrad = hCtx.createRadialGradient(
           pointer.haloX,
           pointer.haloY,
@@ -549,31 +502,17 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
           haloRadius
         );
         if (dark) {
-          haloGrad.addColorStop(0, "rgba(45, 212, 191, 0.16)");
+          haloGrad.addColorStop(0, "rgba(63, 191, 173, 0.16)");
           haloGrad.addColorStop(0.55, "rgba(242, 140, 40, 0.06)");
           haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
         } else {
-          haloGrad.addColorStop(0, "rgba(13, 148, 136, 0.09)");
+          haloGrad.addColorStop(0, "rgba(13, 148, 136, 0.10)");
           haloGrad.addColorStop(0.55, "rgba(242, 140, 40, 0.04)");
           haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
         }
         hCtx.fillStyle = haloGrad;
         hCtx.beginPath();
         hCtx.arc(pointer.haloX, pointer.haloY, haloRadius, 0, Math.PI * 2);
-        hCtx.fill();
-      }
-
-      // Secondary luminous screen trail inside halo canvas
-      for (let i = 0; i < trail.length; i += 2) {
-        const sample = trail[i];
-        const rad = 32 * sample.age + 12;
-        const g = hCtx.createRadialGradient(sample.x, sample.y, 0, sample.x, sample.y, rad);
-        g.addColorStop(0, `rgba(217, 70, 239, ${(sample.age * (dark ? 0.18 : 0.12)).toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(34, 211, 238, ${(sample.age * (dark ? 0.12 : 0.08)).toFixed(3)})`);
-        g.addColorStop(1, "rgba(0, 0, 0, 0)");
-        hCtx.fillStyle = g;
-        hCtx.beginPath();
-        hCtx.arc(sample.x, sample.y, rad, 0, Math.PI * 2);
         hCtx.fill();
       }
     };

@@ -58,6 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isLandingRoute =
     !user && (location.pathname === "/" || location.pathname === "/welcome");
+  const isLoginBackdropRoute = !user && location.pathname === "/login";
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -244,12 +245,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isLandingRoute ? "fixed inset-x-0 top-0" : "sticky top-0"
         } ${
           isLandingRoute && !isScrolled
-            ? "border-b border-transparent bg-transparent backdrop-blur-none"
+            ? `border-b border-transparent bg-transparent backdrop-blur-none ${landingHeaderDark ? "text-[#F5F7F7]" : "text-[#0B1719]"}`
             : isLandingRoute && landingHeaderDark
-              ? "border-b border-white/10 bg-[#0B0F10]/90 text-[#F5F7F7] backdrop-blur-xl"
-              : isLandingRoute
-                ? "border-b border-[#0B0F10]/10 bg-[#FAFDFC]/95 text-[#0B1719] backdrop-blur-xl"
-                : "border-b border-border/80 bg-white/80 text-foreground backdrop-blur-xl dark:bg-[#0B0F10]/85 dark:text-[#F5F7F7]"
+              ? "border-b border-white/10 bg-[#0B1416]/90 text-[#F5F7F7] backdrop-blur-xl"
+              : isLoginBackdropRoute
+                ? "border-b border-white/10 bg-[#0B1416]/80 text-[#F5F7F7] backdrop-blur-xl"
+                : isLandingRoute
+                  ? "border-b border-[#0B0F10]/10 bg-[#FAFDFC]/95 text-[#0B1719] backdrop-blur-xl"
+                  : "border-b border-border/80 bg-white/80 text-foreground backdrop-blur-xl dark:bg-[#0B0F10]/85 dark:text-[#F5F7F7]"
         }`}
       >
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:gap-6 sm:px-8">
@@ -263,7 +266,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={`whitespace-nowrap text-sm font-extrabold tracking-tight sm:text-base ${
                   isLandingRoute ? "sm:sr-only" : ""
                 } ${
-                  isLandingRoute && landingHeaderDark
+                  (isLandingRoute && landingHeaderDark) || isLoginBackdropRoute
                     ? "text-[#F5F7F7]"
                     : "text-[#0A5C53] dark:text-[#3FBFAD]"
                 }`}
@@ -271,7 +274,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {t("app.name")}
               </div>
               {!isLandingRoute && (
-                <div className="hidden whitespace-nowrap text-[11px] font-medium text-muted-foreground sm:block">
+                <div
+                  className={`hidden whitespace-nowrap text-[11px] font-medium sm:block ${
+                    isLoginBackdropRoute ? "text-slate-300" : "text-muted-foreground"
+                  }`}
+                >
                   {t("app.tagline")}
                 </div>
               )}
@@ -321,7 +328,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       to={item.to}
                       aria-current={location.pathname === item.to ? "page" : undefined}
                       className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-4 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] ${
-                        isLandingRoute && landingHeaderDark
+                        (isLandingRoute && landingHeaderDark) || isLoginBackdropRoute
                           ? "border-white/25 bg-white/[0.06] text-[#F5F7F7] hover:border-[#3FBFAD] hover:text-[#3FBFAD]"
                           : location.pathname === item.to
                             ? "border-[#0A5C53] bg-[#0A5C53] text-white dark:border-[#3FBFAD] dark:bg-[#3FBFAD] dark:text-[#06201C]"
@@ -338,7 +345,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     to={item.to}
                     aria-current={location.pathname === item.to ? "page" : undefined}
                     className={`seva-nav-draw whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3FBFAD] ${
-                      isLandingRoute && landingHeaderDark
+                      (isLandingRoute && landingHeaderDark) || isLoginBackdropRoute
                         ? "text-[#E5ECEC] hover:text-[#F28C28]"
                         : location.pathname === item.to
                           ? "font-semibold text-[#0A5C53] dark:text-[#3FBFAD]"
@@ -658,7 +665,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {!isLandingRoute && (
-        <footer className="no-print mt-auto border-t border-border bg-card/60 px-4 py-4 text-xs text-muted-foreground sm:px-6">
+        <footer
+          className={`no-print relative z-10 mt-auto border-t px-4 py-4 text-xs sm:px-6 ${
+            isLoginBackdropRoute
+              ? "border-white/10 bg-[#0B1416]/80 text-slate-200 backdrop-blur-md"
+              : "border-border bg-card/60 text-muted-foreground"
+          }`}
+        >
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <span>SevaConnect NGO Volunteer Portal</span>
             <div className="flex flex-wrap items-center gap-4">

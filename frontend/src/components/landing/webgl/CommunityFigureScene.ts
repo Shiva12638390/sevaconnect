@@ -20,6 +20,10 @@ export interface CommunityFigureSlotOptions {
   priority?: number;
   /** Deterministic sampler seed */
   seed?: number;
+  /** Center the silhouette horizontally on desktop (used on LoginPage backdrop) */
+  centered?: boolean;
+  /** Shift the silhouette upward on mobile (<768px) so it shines above the LoginPage card */
+  liftOnMobile?: boolean;
 }
 
 const COMMUNITY_CAMERA_FOV_DEG = 36;
@@ -308,8 +312,10 @@ export function createCommunityFigureSlot(
   );
 
   const framing = computeCommunityFraming(safeW, safeH);
-  figureRoot.position.set(framing.xOffset, framing.yOffset, 0);
-  figureRoot.scale.setScalar(framing.scale);
+  const initY = options.liftOnMobile && initMobile ? 1.18 : framing.yOffset;
+  const initScale = options.liftOnMobile && initMobile ? framing.scale * 0.72 : options.centered ? framing.scale * 1.06 : framing.scale;
+  figureRoot.position.set(options.centered ? 0 : framing.xOffset, initY, 0);
+  figureRoot.scale.setScalar(initScale);
 
   const uniforms = {
     uTime: { value: 0 },
@@ -435,8 +441,11 @@ export function createCommunityFigureSlot(
     camera.updateProjectionMatrix();
 
     const next = computeCommunityFraming(currentWidth, currentHeight);
-    figureRoot.position.set(next.xOffset, next.yOffset, 0);
-    figureRoot.scale.setScalar(next.scale);
+    const mob = isMobileStageViewport(currentWidth);
+    const nextY = options.liftOnMobile && mob ? 1.18 : next.yOffset;
+    const nextScale = options.liftOnMobile && mob ? next.scale * 0.72 : options.centered ? next.scale * 1.06 : next.scale;
+    figureRoot.position.set(options.centered ? 0 : next.xOffset, nextY, 0);
+    figureRoot.scale.setScalar(nextScale);
 
     uniforms.uPixelRatio.value = dpr;
     uniforms.uPointScale.value = next.pointScale;

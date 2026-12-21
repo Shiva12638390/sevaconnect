@@ -14,7 +14,7 @@ test("ShutterTransition implements 8 dark columns (#0B0F10), teal hairlines, exp
 
   assert.match(src, /SHUTTER_BAR_COUNT\s*=\s*8/);
   assert.match(src, /SHUTTER_EXPO_EASE\s*=\s*"cubic-bezier\(0\.85,\s*0,\s*0\.15,\s*1\)"/);
-  assert.match(src, /bg-\[#0B0F10\]/);
+  assert.match(src, /bg-\[#0B1416\]|bg-\[#0B0F10\]/);
   assert.match(src, /border-\[#3FBFAD\]\/45/);
   assert.match(src, /grid-cols-8/);
   assert.match(src, /pointer-events-none/);

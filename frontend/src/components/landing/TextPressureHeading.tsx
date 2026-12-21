@@ -45,7 +45,8 @@ export function TextPressureHeading({
     // Use `any-hover`/`any-pointer` so Windows 2-in-1 touchscreen laptops still animate on mouse/trackpad.
     const hasFinePointer =
       window.matchMedia("(any-hover: hover) and (any-pointer: fine)").matches ||
-      window.matchMedia("(hover: hover)").matches;
+      window.matchMedia("(hover: hover)").matches ||
+      window.innerWidth >= 768;
     if (!hasFinePointer) return;
 
     const targets = Array.from(text).map(() => ({
@@ -149,7 +150,6 @@ export function TextPressureHeading({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
       updateForPoint(e.clientX, e.clientY);
     };
 
