@@ -125,14 +125,14 @@ function RouteLoader({ wakingServer = false }: { wakingServer?: boolean }) {
     <div
       role="status"
       aria-label="Loading view"
-      className="flex min-h-[45vh] flex-col items-center justify-center gap-2 p-8 text-center text-sm font-medium text-muted-foreground"
+      className="flex min-h-[45vh] flex-col items-center justify-center gap-2 bg-[#0B0F10] p-8 text-center text-sm font-medium text-[#D2DCDE]"
     >
       <div className="flex items-center gap-3">
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-teal-600" />
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#3FBFAD]" />
         <span>{wakingServer ? "Waking up the server…" : "Loading SevaConnect…"}</span>
       </div>
       {wakingServer && (
-        <p className="max-w-xs text-xs text-muted-foreground/80">
+        <p className="max-w-xs text-xs text-[#9CA8AA]">
           Free-tier backend instances sleep when idle and usually respond within 20–30 seconds.
         </p>
       )}

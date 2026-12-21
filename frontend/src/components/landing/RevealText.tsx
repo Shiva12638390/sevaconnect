@@ -1,5 +1,4 @@
-import { useRef } from "react";
-import { gsap, useGSAP } from "../../lib/gsap";
+import { useEffect, useRef, useState } from "react";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 
 export interface RevealToken {
@@ -16,8 +15,8 @@ interface RevealTextProps {
 }
 
 /**
- * Word-masked slide-up typography reveal with GSAP ScrollTrigger stagger and animated
- * orange accent underlines on key phrases ("verified field experiences", etc.).
+ * Word-masked slide-up typography reveal with guaranteed 1.5s fallback so headlines
+ * are never stuck hidden or clipped across 360px, 390px, 768px, or desktop viewports.
  */
 export function RevealText({
   tokens,
@@ -28,65 +27,54 @@ export function RevealText({
 }: RevealTextProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const reducedMotion = usePrefersReducedMotion();
+  const [revealed, setRevealed] = useState<boolean>(immediate || reducedMotion);
 
-  useGSAP(
-    () => {
-      if (reducedMotion || !containerRef.current) return;
-      const words = gsap.utils.toArray<HTMLElement>(".reveal-word-inner", containerRef.current);
-      const bars = gsap.utils.toArray<HTMLElement>(".reveal-accent-bar", containerRef.current);
-      if (words.length === 0) return;
+  useEffect(() => {
+    if (reducedMotion || immediate) {
+      setRevealed(true);
+      return;
+    }
 
-      const animVars: gsap.TweenVars = {
-        yPercent: 0,
-        opacity: 1,
-        duration: 0.65,
-        stagger: 0.045,
-        delay,
-        ease: "sevaOut"
-      };
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setRevealed(true);
+      return;
+    }
 
-      if (!immediate) {
-        animVars.scrollTrigger = {
-          trigger: containerRef.current,
-          start: "top 85%",
-          once: true
-        };
-      }
+    let fallbackTimer: number | undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRevealed(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.05, rootMargin: "0px 0px -5% 0px" }
+    );
+    observer.observe(el);
 
-      gsap.fromTo(words, { yPercent: 112, opacity: 0 }, animVars);
+    // Guarantee final visible state even if an observer callback is skipped on rapid scroll
+    fallbackTimer = window.setTimeout(() => {
+      setRevealed(true);
+      observer.disconnect();
+    }, 1500);
 
-      if (bars.length > 0) {
-        gsap.fromTo(
-          bars,
-          { scaleX: 0 },
-          {
-            scaleX: 1,
-            duration: 0.6,
-            delay: delay + 0.28,
-            ease: "sevaOut",
-            scrollTrigger: immediate
-              ? undefined
-              : {
-                  trigger: containerRef.current,
-                  start: "top 85%",
-                  once: true
-                }
-          }
-        );
-      }
-    },
-    { scope: containerRef, dependencies: [reducedMotion, immediate, delay] }
-  );
+    return () => {
+      observer.disconnect();
+      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+    };
+  }, [immediate, reducedMotion]);
 
   const Tag = as;
 
   return (
-    <Tag ref={containerRef as never} className={className}>
+    <Tag ref={containerRef as never} className={`leading-[1.15] ${className}`}>
       {tokens.map((token, tIdx) => {
         const words = token.text.trim().split(/\s+/);
         return (
           <span
             key={`${token.text}-${tIdx}`}
+            style={token.highlight ? { paddingBottom: "0.22em" } : undefined}
             className={
               token.highlight
                 ? "relative inline-block pb-1 text-[#F28C28]"
@@ -94,14 +82,30 @@ export function RevealText({
             }
           >
             {words.map((word, wIdx) => (
-              <span key={`${word}-${wIdx}`} className="inline-block overflow-hidden align-bottom pb-[0.08em] mr-[0.26em]">
-                <span className="reveal-word-inner inline-block">{word}</span>
+              <span
+                key={`${word}-${wIdx}`}
+                className="mr-[0.26em] inline-block overflow-hidden align-bottom pb-[0.15em] leading-[1.15]"
+              >
+                <span
+                  className="reveal-word-inner inline-block transition-all duration-500 ease-out"
+                  style={{
+                    transform: revealed || reducedMotion ? "translate3d(0,0,0)" : "translate3d(0,18px,0)",
+                    opacity: revealed || reducedMotion ? 1 : 0,
+                    transitionDelay: revealed && !reducedMotion ? `${delay * 1000 + wIdx * 35}ms` : "0ms"
+                  }}
+                >
+                  {word}
+                </span>
               </span>
             ))}
             {token.highlight ? (
               <span
                 aria-hidden="true"
-                className="reveal-accent-bar absolute -bottom-1.5 left-0 right-[0.26em] h-[3px] origin-left rounded-full bg-gradient-to-r from-[#F28C28] to-[#3FBFAD]"
+                className="reveal-accent-bar absolute -bottom-1.5 left-0 right-[0.26em] h-[3px] origin-left rounded-full bg-gradient-to-r from-[#F28C28] to-[#3FBFAD] transition-transform duration-500 ease-out"
+                style={{
+                  transform: revealed || reducedMotion ? "scaleX(1)" : "scaleX(0)",
+                  transitionDelay: revealed && !reducedMotion ? `${delay * 1000 + 220}ms` : "0ms"
+                }}
               />
             ) : null}
           </span>

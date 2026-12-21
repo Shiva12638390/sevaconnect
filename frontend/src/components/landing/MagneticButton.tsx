@@ -45,7 +45,7 @@ export function MagneticButton({
   useEffect(() => {
     const el = elRef.current;
     if (!el || reducedMotion || typeof window === "undefined") return;
-    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    if (!window.matchMedia("(any-hover: hover) and (any-pointer: fine)").matches) return;
 
     const xTo = gsap.quickTo(el, "x", { duration: 0.32, ease: "power3.out" });
     const yTo = gsap.quickTo(el, "y", { duration: 0.32, ease: "power3.out" });

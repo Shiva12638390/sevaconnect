@@ -58,6 +58,10 @@ if (typeof window !== "undefined") {
   CustomEase.create("sevaOut", "M0,0 C0.16,1 0.3,1 1,1");
 }
 
+export function refreshScrollLayout(): void {
+  ScrollTrigger.refresh();
+}
+
 export {
   gsap,
   useGSAP,

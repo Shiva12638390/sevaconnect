@@ -120,13 +120,13 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       const lowCores = typeof navigator !== "undefined" && (navigator.hardwareConcurrency ?? 4) <= 2;
       const targetCount = reducedMotion
         ? mobile
-          ? 240
-          : 520
+          ? 280
+          : 600
         : mobile
-          ? 340
+          ? 420
           : lowCores
-            ? 640
-            : 1080;
+            ? 720
+            : 1280;
 
       const rng = createSeededRng(20260419);
       const nextParticles: StippleParticle[] = [];
@@ -154,25 +154,34 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         [3, 4]
       ];
 
-      // 1) Organic stippled wave ribbons sweeping across the field
+      // 1) Organic stippled double-wave ribbons matching 04-hero-cursor-sweep.png
       const streamCount = mobile ? 2 : 3;
-      const streamDots = Math.floor(targetCount * 0.56);
+      const streamDots = Math.floor(targetCount * 0.62);
       for (let i = 0; i < streamDots; i++) {
         const streamIdx = i % streamCount;
-        const u = (i / streamDots) * 1.06 - 0.03;
-        const x = u * w + (rng() - 0.5) * 26;
-        const waveFreq = 1.6 + streamIdx * 0.65;
-        const waveAmp = h * (0.09 + streamIdx * 0.035);
+        const u = (i / streamDots) * 1.08 - 0.04;
+        const x = u * w + (rng() - 0.5) * 20;
+        const waveFreq = streamIdx === 0 ? 1.55 : streamIdx === 1 ? 1.95 : 2.35;
+        const waveAmp = h * (streamIdx === 0 ? 0.14 : streamIdx === 1 ? 0.12 : 0.09);
+        const slopeOffset = streamIdx === 0 ? h * (0.64 - u * 0.34) : streamIdx === 1 ? h * (0.48 - u * 0.14) : h * (0.3 + u * 0.22);
         const baseY =
-          h * (0.2 + streamIdx * 0.28) +
-          Math.sin(u * Math.PI * waveFreq + streamIdx * 1.35) * waveAmp +
-          Math.cos(u * Math.PI * 3.1 - streamIdx) * (h * 0.035);
-        const scatter = (rng() - 0.5) * (mobile ? 46 : 74) * (0.45 + rng() * 0.7);
+          slopeOffset +
+          Math.sin(u * Math.PI * waveFreq + streamIdx * 1.15) * waveAmp +
+          Math.cos(u * Math.PI * 2.8 - streamIdx) * (h * 0.025);
+        const scatter = (rng() - 0.5) * (mobile ? 34 : 52) * (0.4 + rng() * 0.65);
         const y = Math.min(h - 14, Math.max(14, baseY + scatter));
 
         const toneRoll = rng();
         const tone: 0 | 1 | 2 | 3 =
-          toneRoll < 0.42 ? 0 : toneRoll < 0.72 ? 1 : toneRoll < 0.9 ? 2 : 3;
+          streamIdx === 1 && u > 0.32 && u < 0.78 && toneRoll < 0.58
+            ? 2
+            : toneRoll < 0.42
+              ? 0
+              : toneRoll < 0.7
+                ? 1
+                : toneRoll < 0.9
+                  ? 2
+                  : 3;
 
         nextParticles.push({
           ox: x,
@@ -181,11 +190,11 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
           y,
           vx: 0,
           vy: 0,
-          size: 1.35 + rng() * 1.45,
+          size: 1.5 + rng() * 1.65,
           phase: rng() * Math.PI * 2,
-          driftAmp: 1.8 + rng() * 3.4,
+          driftAmp: 2.8 + rng() * 4.4,
           tone,
-          baseAlpha: 0.42 + rng() * 0.4,
+          baseAlpha: 0.48 + rng() * 0.38,
           isHub: false
         });
       }
@@ -440,8 +449,8 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       // Update and render Echooo stippled particles + chromatic displacement echoes
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const driftX = Math.sin(elapsed * 0.85 + p.phase) * p.driftAmp;
-        const driftY = Math.cos(elapsed * 0.72 + p.phase * 1.3) * p.driftAmp;
+        const driftX = Math.sin(elapsed * 1.05 + p.phase) * (p.driftAmp * 1.4);
+        const driftY = Math.cos(elapsed * 0.9 + p.phase * 1.3 + p.ox * 0.004) * (p.driftAmp * 1.5);
         const tx = p.ox + driftX;
         const ty = p.oy + driftY;
 
@@ -658,8 +667,13 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
     window.addEventListener("resize", resize, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    const onMouseMove = (e: MouseEvent) => {
+      onPointerMove(e as unknown as PointerEvent);
+    };
+
     if (!reducedMotion) {
       window.addEventListener("pointermove", onPointerMove, { passive: true });
+      window.addEventListener("mousemove", onMouseMove, { passive: true });
       window.addEventListener("pointerdown", onPointerDown, { passive: true });
       window.addEventListener("pointerup", onPointerUp, { passive: true });
       document.addEventListener("mouseleave", onPointerLeave);
@@ -675,6 +689,7 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       resizeObserver?.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("mouseleave", onPointerLeave);
@@ -690,7 +705,7 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       ref={wrapperRef}
       aria-hidden="true"
       data-hero-cursor-canvas="true"
-      className={`pointer-events-none absolute inset-0 z-[2] overflow-hidden ${className}`}
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
     >
       <canvas
         ref={stippleCanvasRef}
@@ -699,7 +714,7 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       <canvas
         ref={haloCanvasRef}
         className="seva-cursor-halo pointer-events-none absolute inset-0 h-full w-full"
-        style={{ mixBlendMode: "screen" }}
+        style={{ mixBlendMode: theme === "dark" ? "screen" : "normal" }}
       />
     </div>
   );

@@ -49,9 +49,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [landingBrandOpen, setLandingBrandOpen] = useState(false);
   const [landingHeaderDark, setLandingHeaderDark] = useState(true);
   const [activeLandingSection, setActiveLandingSection] = useState<string>("hero");
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const isLandingRoute =
     !user && (location.pathname === "/" || location.pathname === "/welcome");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onScroll = () => setIsScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     if (!isLandingRoute) {
@@ -226,10 +235,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         Skip to main content
       </a>
       <header
-        className={`no-print sticky top-0 z-40 border-b backdrop-blur-xl transition-colors duration-300 ${
-          isLandingRoute && landingHeaderDark
-            ? "border-white/10 bg-[#0B0F10]/85 text-[#F5F7F7]"
-            : "border-border/80 bg-background/90 text-foreground"
+        className={`no-print z-40 w-full transition-[background-color,border-color,backdrop-filter,box-shadow] duration-300 ${
+          isLandingRoute ? "fixed inset-x-0 top-0" : "sticky top-0"
+        } ${
+          isLandingRoute && !isScrolled
+            ? "border-b border-transparent bg-transparent backdrop-blur-none"
+            : isLandingRoute && landingHeaderDark
+              ? "border-b border-white/10 bg-[#0B0F10]/85 text-[#F5F7F7] backdrop-blur-xl"
+              : "border-b border-border/80 bg-white/80 text-foreground backdrop-blur-xl dark:bg-[#0B0F10]/85 dark:text-[#F5F7F7]"
         }`}
       >
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:gap-6 sm:px-8">
@@ -241,6 +254,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="min-w-0">
               <div
                 className={`whitespace-nowrap text-sm font-extrabold tracking-tight sm:text-base ${
+                  isLandingRoute ? "sm:sr-only" : ""
+                } ${
                   isLandingRoute && landingHeaderDark
                     ? "text-[#F5F7F7]"
                     : "text-[#0A5C53] dark:text-[#3FBFAD]"
@@ -248,13 +263,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {t("app.name")}
               </div>
-              <div
-                className={`hidden whitespace-nowrap text-[11px] font-medium sm:block ${
-                  isLandingRoute && landingHeaderDark ? "text-[#9CA8AA]" : "text-muted-foreground"
-                }`}
-              >
-                {t("app.tagline")}
-              </div>
+              {!isLandingRoute && (
+                <div className="hidden whitespace-nowrap text-[11px] font-medium text-muted-foreground sm:block">
+                  {t("app.tagline")}
+                </div>
+              )}
             </div>
           </Link>
 

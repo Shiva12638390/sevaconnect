@@ -19,7 +19,9 @@ export function CustomCursor() {
 
   useEffect(() => {
     if (reducedMotion || typeof window === "undefined") return;
-    const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    const finePointer =
+      window.matchMedia("(any-hover: hover) and (any-pointer: fine)").matches ||
+      window.matchMedia("(hover: hover)").matches;
     if (!finePointer) return;
 
     document.documentElement.classList.add("seva-custom-cursor-active");

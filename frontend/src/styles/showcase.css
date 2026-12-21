@@ -103,7 +103,7 @@
   text-shadow: 0 12px 48px rgba(249, 115, 22, 0.32);
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (any-hover: hover) and (any-pointer: fine) {
   html.seva-custom-cursor-active,
   html.seva-custom-cursor-active a,
   html.seva-custom-cursor-active button,

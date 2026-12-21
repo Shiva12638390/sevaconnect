@@ -63,17 +63,17 @@ export function ScrollExpandPortal() {
       if (words.length > 0) {
         gsap.fromTo(
           words,
-          { opacity: 0.22, y: 8 },
+          { opacity: 0.28, y: 8 },
           {
             opacity: 1,
             y: 0,
-            stagger: 0.08,
+            stagger: 0.05,
             ease: "none",
             scrollTrigger: {
               trigger: ".echo-manifesto-wrap",
-              start: "top 82%",
-              end: "bottom 42%",
-              scrub: 0.8
+              start: "top 88%",
+              end: "bottom 55%",
+              scrub: 0.6
             }
           }
         );
@@ -89,84 +89,83 @@ export function ScrollExpandPortal() {
         });
       }
 
-      const mm = gsap.matchMedia();
-      mm.add("(min-width: 768px)", () => {
-        // Sencruzo-inspired Pinned Portal Expansion
+      // Clean non-overlapping expand scrub (no pin overlap over the manifesto heading above)
+      gsap.fromTo(
+        frameRef.current,
+        { scale: 0.92, borderRadius: "2.2rem" },
+        {
+          scale: 1,
+          borderRadius: "1.25rem",
+          ease: "none",
+          scrollTrigger: {
+            trigger: frameRef.current,
+            start: "top 88%",
+            end: "center 50%",
+            scrub: 0.7
+          }
+        }
+      );
+
+      const innerAura = sectionRef.current?.querySelector(".portal-ambient-scale");
+      if (innerAura) {
         gsap.fromTo(
-          frameRef.current,
-          { scale: 0.82, borderRadius: "2.4rem" },
+          innerAura,
+          { scale: 1.08 },
           {
-            scale: 1,
-            borderRadius: "1.25rem",
+            scale: 1.0,
             ease: "none",
             scrollTrigger: {
-              trigger: ".portal-pin-stage",
-              start: "top 16%",
-              end: "+=780",
-              pin: true,
-              scrub: 0.9,
-              anticipatePin: 1
+              trigger: frameRef.current,
+              start: "top 88%",
+              end: "center 50%",
+              scrub: 0.7
             }
           }
         );
+      }
 
-        const innerAura = sectionRef.current?.querySelector(".portal-ambient-scale");
-        if (innerAura) {
-          gsap.fromTo(
-            innerAura,
-            { scale: 1.1 },
-            {
-              scale: 1.0,
-              ease: "none",
-              scrollTrigger: {
-                trigger: ".portal-pin-stage",
-                start: "top 16%",
-                end: "+=780",
-                scrub: 0.9
-              }
+      const tracePath = sectionRef.current?.querySelector(".portal-signal-line");
+      if (tracePath) {
+        gsap.fromTo(
+          tracePath,
+          { drawSVG: "0%" },
+          {
+            drawSVG: "100%",
+            ease: "none",
+            scrollTrigger: {
+              trigger: frameRef.current,
+              start: "top 85%",
+              end: "center 45%",
+              scrub: 0.7
             }
-          );
-        }
+          }
+        );
+      }
 
-        const tracePath = sectionRef.current?.querySelector(".portal-signal-line");
-        if (tracePath) {
-          gsap.fromTo(
-            tracePath,
-            { drawSVG: "0%" },
-            {
-              drawSVG: "100%",
-              ease: "none",
-              scrollTrigger: {
-                trigger: ".portal-pin-stage",
-                start: "top 16%",
-                end: "+=760",
-                scrub: 0.9
-              }
-            }
-          );
-        }
+      const dot = sectionRef.current?.querySelector(".portal-signal-dot");
+      const pathEl = sectionRef.current?.querySelector(".portal-signal-line");
+      if (dot && pathEl) {
+        gsap.to(dot, {
+          motionPath: {
+            path: pathEl as SVGPathElement,
+            align: pathEl as SVGPathElement,
+            alignOrigin: [0.5, 0.5]
+          },
+          duration: 3.4,
+          repeat: -1,
+          ease: "power1.inOut"
+        });
+      }
 
-        const dot = sectionRef.current?.querySelector(".portal-signal-dot");
-        const pathEl = sectionRef.current?.querySelector(".portal-signal-line");
-        if (dot && pathEl) {
-          gsap.to(dot, {
-            motionPath: {
-              path: pathEl as SVGPathElement,
-              align: pathEl as SVGPathElement,
-              alignOrigin: [0.5, 0.5]
-            },
-            duration: 3.4,
-            repeat: -1,
-            ease: "power1.inOut"
-          });
-        }
-      });
+      const forceTimer = window.setTimeout(() => {
+        if (words.length > 0) gsap.set(words, { opacity: 1, y: 0 });
+        setCardsRevealed(true);
+      }, 1500);
 
       return () => {
-        mm.revert();
+        window.clearTimeout(forceTimer);
         DrawSVGPlugin.toString();
         MotionPathPlugin.toString();
-        ScrollTrigger.refresh();
       };
     },
     { scope: sectionRef, dependencies: [reducedMotion] }
@@ -176,26 +175,26 @@ export function ScrollExpandPortal() {
     <section
       id="live-portal"
       ref={sectionRef}
-      className="relative z-10 border-t border-border/70 bg-[#F3EFE6] px-4 py-20 text-[#121c1e] dark:bg-[#071316] dark:text-slate-100 sm:px-8 sm:py-28"
+      className="relative z-10 border-t border-border/70 bg-[#F3EFE6] px-4 py-[clamp(64px,10vw,120px)] text-[#121c1e] dark:bg-[#071316] dark:text-slate-100 sm:px-8"
     >
-      <div className="mx-auto max-w-6xl space-y-14">
-        {/* Echo Design Studio word-by-word scrubbed statement */}
-        <div className="echo-manifesto-wrap mx-auto max-w-4xl space-y-4">
+      <div className="mx-auto max-w-6xl space-y-10 sm:space-y-14">
+        {/* Word-by-word scrubbed manifesto clearly separated above the expanding card */}
+        <div className="echo-manifesto-wrap relative z-10 mx-auto max-w-4xl space-y-4">
           <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-teal-800 dark:text-teal-300">
             <span className="h-2 w-2 rounded-full bg-orange-500" />
             <span>Field Architecture Protocol</span>
           </div>
-          <p className="font-display text-2xl font-bold leading-[1.22] tracking-tight sm:text-4xl lg:text-[2.65rem]">
+          <p className="font-display text-2xl font-bold leading-[1.24] tracking-tight sm:text-4xl lg:text-[2.65rem]">
             {MANIFESTO_WORDS.map((word, idx) => (
-              <span key={`${word}-${idx}`} className="echo-scrub-word inline-block mr-[0.28em]">
+              <span key={`${word}-${idx}`} className="echo-scrub-word mr-[0.28em] inline-block">
                 {word}
               </span>
             ))}
           </p>
         </div>
 
-        {/* Sencruzo pinned expanding portal */}
-        <div className="portal-pin-stage">
+        {/* Non-overlapping expanding protocol stage */}
+        <div className="portal-pin-stage relative z-10 mt-6 sm:mt-10">
           <div
             ref={frameRef}
             data-cursor="Expand"
@@ -209,7 +208,7 @@ export function ScrollExpandPortal() {
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.22em] text-teal-300">
-                  Interactive Verification Layer · Expandable Stage
+                  Verification Protocol · Three-Step Safeguard
                 </p>
                 <h2 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">
                   From Arrival Radius to Audited Impact PDF

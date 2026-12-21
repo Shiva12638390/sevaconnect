@@ -41,12 +41,13 @@ export function FloatingDock() {
   const reducedMotion = usePrefersReducedMotion();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [activeSection, setActiveSection] = useState<string>("hero");
+  const [footerVisible, setFooterVisible] = useState<boolean>(false);
   const [canMagnify, setCanMagnify] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     setCanMagnify(
-      !reducedMotion && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+      !reducedMotion && window.matchMedia("(any-hover: hover) and (any-pointer: fine)").matches
     );
   }, [reducedMotion]);
 
@@ -55,22 +56,37 @@ export function FloatingDock() {
     const targets = SECTION_IDS.map((id) => document.getElementById(id)).filter(
       (el): el is HTMLElement => el !== null
     );
-    if (targets.length === 0) return;
+    const observer =
+      targets.length > 0
+        ? new IntersectionObserver(
+            (entries) => {
+              const visible = entries
+                .filter((e) => e.isIntersecting)
+                .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+              if (visible[0]?.target?.id) {
+                setActiveSection(visible[0].target.id);
+              }
+            },
+            { rootMargin: "-25% 0px -45% 0px", threshold: [0.1, 0.35, 0.6] }
+          )
+        : null;
+    targets.forEach((el) => observer?.observe(el));
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        if (visible[0]?.target?.id) {
-          setActiveSection(visible[0].target.id);
-        }
-      },
-      { rootMargin: "-25% 0px -45% 0px", threshold: [0.1, 0.35, 0.6] }
-    );
+    const footerEl = document.getElementById("landing-footer") || document.querySelector("footer");
+    const footerObserver = footerEl
+      ? new IntersectionObserver(
+          (entries) => {
+            setFooterVisible(entries.some((e) => e.isIntersecting));
+          },
+          { threshold: 0.08 }
+        )
+      : null;
+    if (footerEl) footerObserver?.observe(footerEl);
 
-    targets.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    return () => {
+      observer?.disconnect();
+      footerObserver?.disconnect();
+    };
   }, []);
 
   const jumpTo = (id: string) => {
@@ -95,22 +111,26 @@ export function FloatingDock() {
   return (
     <nav
       aria-label="Landing quick dock"
-      className="no-print fixed bottom-4 left-1/2 z-40 max-w-[calc(100vw-16px)] -translate-x-1/2"
+      className={`no-print fixed bottom-3 left-1/2 z-40 max-w-[calc(100vw-16px)] -translate-x-1/2 transition-all duration-300 sm:bottom-4 ${
+        footerVisible
+          ? "pointer-events-none translate-y-24 opacity-0"
+          : "translate-y-0 opacity-100"
+      }`}
       onMouseLeave={() => setHoveredIdx(null)}
     >
-      <div className="flex items-end gap-1.5 rounded-full border border-white/15 bg-[#101618]/90 px-2.5 py-2 shadow-[0_16px_44px_rgba(0,0,0,0.6)] backdrop-blur-xl sm:gap-2.5 sm:px-4">
+      <div className="flex items-end gap-1 rounded-full border border-[#0B1719]/15 bg-white/95 px-2 py-1.5 shadow-[0_14px_38px_rgba(11,23,25,0.16)] backdrop-blur-xl dark:border-white/15 dark:bg-[#101618]/90 dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] sm:gap-2.5 sm:px-4 sm:py-2">
         {DOCK_ITEMS.map((item, idx) => {
           const Icon = item.icon;
           const isCurrent = item.id === activeSection;
           const scale = getScale(idx);
           const isHovered = hoveredIdx === idx;
 
-          const baseClasses = `group relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,border-color,background-color] duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] sm:h-12 sm:w-12 ${
+          const baseClasses = `group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,border-color,background-color] duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] sm:h-11 sm:w-11 ${
             item.to
-              ? "border-[#3FBFAD] bg-[#3FBFAD] text-[#0B0F10] hover:bg-[#52d1bf]"
+              ? "border-[#0D6B61] bg-[#0D6B61] text-white hover:bg-[#0F7F73] dark:border-[#3FBFAD] dark:bg-[#3FBFAD] dark:text-[#0B0F10] dark:hover:bg-[#52d1bf]"
               : isCurrent
-                ? "border-[#3FBFAD]/80 bg-[#3FBFAD]/20 text-[#3FBFAD] shadow-[0_0_16px_rgba(63,191,173,0.28)]"
-                : "border-white/10 bg-white/[0.04] text-[#E5ECEC] hover:border-[#F28C28]/60 hover:text-white"
+                ? "border-[#0D6B61]/55 bg-[#3FBFAD]/20 text-[#0A5C53] shadow-[0_0_14px_rgba(63,191,173,0.22)] dark:border-[#3FBFAD]/80 dark:text-[#3FBFAD] dark:shadow-[0_0_16px_rgba(63,191,173,0.28)]"
+                : "border-[#0B1719]/10 bg-[#0B1719]/[0.04] text-[#1A3135] hover:border-[#F28C28]/60 hover:text-[#0B1719] dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5ECEC] dark:hover:border-[#F28C28]/60 dark:hover:text-white"
           }`;
 
           const transformStyle = {
@@ -146,7 +166,7 @@ export function FloatingDock() {
                 className={baseClasses}
               >
                 {tooltip}
-                <Icon className="h-5 w-5" aria-hidden="true" />
+                <Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
               </Link>
             );
           }
@@ -164,7 +184,7 @@ export function FloatingDock() {
               className={baseClasses}
             >
               {tooltip}
-              <Icon className="h-5 w-5" aria-hidden="true" />
+              <Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
               {activeDot}
             </button>
           );

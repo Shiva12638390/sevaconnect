@@ -1,7 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, CalendarCheck, CheckCircle2, Mail, MapPin, Phone, QrCode, ShieldCheck, Users } from "lucide-react";
 import { Link } from "react-router-dom";
-import { gsap, ScrollTrigger, useGSAP } from "../../lib/gsap";
+import { gsap, refreshScrollLayout, ScrollTrigger, useGSAP } from "../../lib/gsap";
 import { useLenis } from "../../lib/lenis";
 import { SmoothScrollProvider } from "../../components/landing/SmoothScrollProvider";
 import { CustomCursor } from "../../components/landing/CustomCursor";
@@ -250,8 +250,25 @@ function LandingPageContent() {
       progressBarRef.current.style.transform = `scaleX(${pct.toFixed(4)})`;
     };
     window.addEventListener("scroll", onNativeScroll, { passive: true });
+    const refreshAfterLoad = () => refreshScrollLayout();
+    window.addEventListener("load", refreshAfterLoad, { once: true });
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => refreshScrollLayout());
+    }
+    const imgs = Array.from(document.querySelectorAll<HTMLImageElement>("#main-content img"));
+    imgs.forEach((img) => {
+      if (!img.complete) {
+        img.addEventListener("load", refreshAfterLoad, { once: true });
+        img.addEventListener("error", refreshAfterLoad, { once: true });
+      }
+    });
     return () => {
       window.removeEventListener("scroll", onNativeScroll);
+      window.removeEventListener("load", refreshAfterLoad);
+      imgs.forEach((img) => {
+        img.removeEventListener("load", refreshAfterLoad);
+        img.removeEventListener("error", refreshAfterLoad);
+      });
     };
   }, []);
 
@@ -269,25 +286,19 @@ function LandingPageContent() {
         return;
       }
 
-      const mm = gsap.matchMedia();
-
-      // Scroll choreography: pin hero cleanly below sticky header across initial scroll window
-      mm.add("(min-width: 768px)", () => {
-        const heroEl = document.getElementById("hero");
-        if (heroEl) {
-          ScrollTrigger.create({
-            trigger: heroEl,
-            start: "top 64px",
-            end: "+=360",
-            pin: true,
-            scrub: true,
-            anticipatePin: 1,
-            onUpdate: (self) => {
-              storyProgressRef.current = self.progress * 0.85;
-            }
-          });
-        }
-      });
+      // Clean scroll-progress tracking without artificial pin spacer gap on hero
+      const heroEl = document.getElementById("hero");
+      if (heroEl) {
+        ScrollTrigger.create({
+          trigger: heroEl,
+          start: "top top",
+          end: "bottom top",
+          scrub: true,
+          onUpdate: (self) => {
+            storyProgressRef.current = self.progress * 0.85;
+          }
+        });
+      }
 
       const nearbyEl = document.getElementById("nearby-section");
       const volunteersEl = document.getElementById("volunteers-section");
@@ -359,7 +370,6 @@ function LandingPageContent() {
         );
       });
 
-      return () => mm.revert();
     },
     { scope: pageRef, dependencies: [reducedMotion] }
   );
@@ -430,104 +440,98 @@ function LandingPageContent() {
       ) : null}
 
       <main id="main-content" tabIndex={-1} className="relative z-10 outline-none">
-        {/* 1. HERO STAGE — Light & dark sweeping ribbon backdrop with variable-weight SevaConnect wordmark */}
+        {/* 1. HERO STAGE — Pixel-aligned to 04-hero-cursor-sweep.png (light & dark sweeping ribbon + variable-size cursor wordmark) */}
         <section
           id="hero"
-          className="relative flex min-h-[calc(100vh-4rem)] w-full flex-col justify-between overflow-hidden bg-[#FAFDFC] px-4 pb-28 pt-2 text-[#0B1719] transition-colors duration-300 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-6"
+          className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-[#FAFDFC] px-4 pb-20 pt-20 text-[#0B1719] transition-colors duration-300 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-24"
         >
-          <HeroCursorCanvas className="z-0" />
+          {/* Ambient soft aqua top-right & warm peach center washes */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+            style={{
+              backgroundImage:
+                theme === "dark"
+                  ? "radial-gradient(640px circle at 88% 12%, rgba(63, 191, 173, 0.2), transparent 58%), radial-gradient(480px circle at 52% 48%, rgba(242, 140, 40, 0.14), transparent 62%)"
+                  : "radial-gradient(680px circle at 90% 8%, rgba(125, 224, 210, 0.42), transparent 56%), radial-gradient(460px circle at 50% 48%, rgba(251, 146, 60, 0.18), transparent 60%), radial-gradient(520px circle at 10% 86%, rgba(63, 191, 173, 0.14), transparent 58%)"
+            }}
+          />
+
+          <HeroCursorCanvas className="z-[1]" />
 
           <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between">
-            {/* Top status bar matching the civic showcase header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#284245] dark:text-[#9CA8AA] sm:text-xs">
-              <div className="inline-flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full border border-[#F28C28] bg-[#F28C28]/20" aria-hidden="true" />
-                <span>SevaConnect · Verified NGO Portal</span>
+            {/* Clean single-line top status bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#284245] dark:text-[#9CA8AA] sm:text-xs sm:tracking-[0.18em]">
+              <div className="inline-flex min-w-0 items-center gap-2">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#F28C28] bg-[#F28C28]/20" aria-hidden="true" />
+                <span className="truncate">SevaConnect · Verified NGO Portal</span>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="rounded-full bg-[#3FBFAD]/18 px-3 py-1 text-[#094741] dark:bg-[#3FBFAD]/15 dark:text-[#7CE8DA]">
+              <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+                <span className="whitespace-nowrap rounded-full bg-[#3FBFAD]/20 px-2.5 py-1 text-[#094741] dark:bg-[#3FBFAD]/15 dark:text-[#7CE8DA] sm:px-3">
                   Pan-India Network
                 </span>
-                <span className="hidden text-[#B45309] dark:text-[#F5A855] sm:inline">
+                <span className="hidden whitespace-nowrap text-[#B45309] dark:text-[#F5A855] md:inline">
                   8 Cities · Field Tested
                 </span>
               </div>
             </div>
 
-            {/* Flanking labels + variable-weight cursor-pressure wordmark */}
-            <div
-              id="hero-wordmark-window"
-              className="flex min-h-[120px] w-full flex-1 items-center justify-center gap-6 sm:min-h-[190px] lg:min-h-[212px] lg:justify-between lg:gap-12"
-            >
-              <span
-                aria-hidden="true"
-                className="hidden select-none whitespace-nowrap text-xs font-semibold uppercase tracking-[0.26em] text-[#355054] dark:text-[#9CA8AA] lg:inline-block"
-              >
-                We Are
-              </span>
-
+            {/* Centerpiece: flanking labels + variable-size/weight cursor-pressure wordmark + tagline + 3 CTAs */}
+            <div className="my-auto flex w-full flex-col items-center py-4 text-center sm:py-8">
               <div
-                id="hero-wordmark-text"
-                className="flex items-baseline justify-center text-center will-change-transform"
-                style={{ transformOrigin: "center center" }}
+                id="hero-wordmark-window"
+                className="flex min-h-[84px] w-full items-center justify-center gap-4 sm:min-h-[140px] lg:justify-between lg:gap-10"
               >
-                <TextPressureHeading
-                  as="span"
-                  text="SevaConnect"
-                  minWeight={220}
-                  maxWeight={860}
-                  minWidth={78}
-                  maxWidth={130}
-                  restWeight={460}
-                  restWidth={98}
-                  radius={310}
-                  className="text-[clamp(2.65rem,9.2vw,6.4rem)] tracking-[-0.04em]"
-                  getCharClassName={(_ch, idx) =>
-                    idx < 4
-                      ? "text-[#0B1F22] dark:text-[#F5F7F7]"
-                      : idx < 8
-                        ? "text-[#0A3033] dark:text-[#E6F7F4]"
-                        : "text-[#09292B] dark:text-[#A9ECE2]"
-                  }
-                />
                 <span
                   aria-hidden="true"
-                  className="ml-0.5 inline-block h-[0.13em] w-[0.13em] shrink-0 rounded-full bg-[#F28C28] text-[clamp(2.65rem,9.2vw,6.4rem)] shadow-[0_0_16px_rgba(242,140,40,0.45)]"
-                />
-              </div>
+                  className="hidden shrink-0 select-none whitespace-nowrap text-xs font-semibold uppercase tracking-[0.26em] text-[#355054] dark:text-[#9CA8AA] lg:inline-block"
+                >
+                  We Are
+                </span>
 
-              <span
-                aria-hidden="true"
-                className="hidden select-none whitespace-nowrap text-xs font-semibold uppercase tracking-[0.26em] text-[#355054] dark:text-[#9CA8AA] lg:inline-block"
-              >
-                Est. 2026
-              </span>
-            </div>
+                <div
+                  id="hero-wordmark-text"
+                  className="flex w-full items-baseline justify-center text-center will-change-transform lg:w-auto"
+                  style={{ transformOrigin: "center center" }}
+                >
+                  <TextPressureHeading
+                    as="h1"
+                    text="SevaConnect"
+                    minWeight={180}
+                    maxWeight={900}
+                    minWidth={65}
+                    maxWidth={138}
+                    restWeight={460}
+                    restWidth={98}
+                    radius={320}
+                    className="text-[clamp(3.35rem,13.6vw,6.4rem)] tracking-[-0.04em]"
+                    getCharClassName={(_ch, idx) =>
+                      idx < 4
+                        ? "text-[#0B1F22] dark:text-[#F5F7F7]"
+                        : idx < 8
+                          ? "text-[#0A3033] dark:text-[#E6F7F4]"
+                          : "text-[#09292B] dark:text-[#A9ECE2]"
+                    }
+                  />
+                </div>
 
-            <div className="mx-auto flex w-full max-w-5xl flex-col items-center space-y-3 text-center sm:space-y-5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#0D6B61]/25 bg-white/80 px-3 py-1 backdrop-blur-md dark:border-[#3FBFAD]/35 dark:bg-[#11171A]/90 sm:gap-2.5 sm:px-4 sm:py-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#F28C28]" aria-hidden="true" />
-                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#094741] dark:text-[#3FBFAD] sm:text-sm">
-                  Verified NGO &amp; Volunteer Network
+                <span
+                  aria-hidden="true"
+                  className="hidden shrink-0 select-none whitespace-nowrap text-xs font-semibold uppercase tracking-[0.26em] text-[#355054] dark:text-[#9CA8AA] lg:inline-block"
+                >
+                  Est. 2026
                 </span>
               </div>
 
-              <RevealText
-                immediate
-                as="h1"
-                tokens={[
-                  { text: "Connecting NGOs and communities through" },
-                  { text: "verified field experiences", highlight: true }
-                ]}
-                className="font-display text-[1.75rem] font-extrabold leading-[1.08] tracking-tight text-[#0B1719] dark:text-[#F5F7F7] sm:text-5xl xl:text-[3.25rem]"
-              />
-
-              <p className="max-w-2xl text-sm leading-relaxed text-[#243B3E] dark:text-[#D2DCDE] sm:text-base lg:text-lg">
-                Discover vetted local drives within reach, check in cleanly at the venue, and build an audited record of every community hour you serve.
+              <p className="mt-2 max-w-3xl px-2 text-base font-medium leading-[1.35] text-[#1A3135] dark:text-[#DCE6E8] sm:mt-3 sm:text-xl lg:text-[1.35rem]">
+                Connecting NGOs to communities through{" "}
+                <span className="font-serif font-semibold italic text-[#C25A08] dark:text-[#F29C38]">
+                  verified field experiences.
+                </span>
               </p>
 
-              {/* Clear CTA hierarchy with equal h-12 height */}
-              <div className="flex w-full flex-col items-center justify-center gap-2.5 pt-1 sm:w-auto sm:flex-row sm:gap-4">
+              {/* Compact equal-height CTA row visible above the dock on 360px/390px and desktop */}
+              <div className="mt-5 flex w-full max-w-xs flex-col items-stretch justify-center gap-2.5 sm:mt-7 sm:w-auto sm:max-w-none sm:flex-row sm:items-center sm:gap-4">
                 <MagneticButton variant="primary" to="/register" cursorLabel="Apply">
                   Apply to Volunteer
                 </MagneticButton>
@@ -545,23 +549,24 @@ function LandingPageContent() {
                   Member Sign In
                 </MagneticButton>
               </div>
+            </div>
 
-              <div className="flex w-full flex-wrap items-center justify-between gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => smoothScrollTo("#who-we-are")}
-                  className="text-xs font-semibold tracking-[0.14em] text-[#284245] transition hover:text-[#0D6B61] dark:text-[#9CA8AA] dark:hover:text-[#3FBFAD] sm:text-sm"
-                >
-                  Scroll to Explore
-                </button>
-                <button
-                  type="button"
-                  onClick={() => smoothScrollTo("#who-we-are")}
-                  className="inline-flex items-center gap-2 rounded-full border border-[#0D4F49]/25 bg-[#0B2225] px-4 py-2 text-xs font-semibold tracking-[0.06em] text-white shadow-md transition duration-300 hover:border-[#3FBFAD] hover:text-[#7CE8DA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] dark:border-white/20 dark:bg-[#11171A]/85 sm:text-sm"
-                >
-                  <span>Scroll down &amp; dive in ↓</span>
-                </button>
-              </div>
+            {/* Bottom hero rail comfortably above the floating dock */}
+            <div className="flex w-full items-center justify-between gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => smoothScrollTo("#who-we-are")}
+                className="whitespace-nowrap text-xs font-semibold tracking-[0.12em] text-[#284245] transition hover:text-[#0D6B61] dark:text-[#9CA8AA] dark:hover:text-[#3FBFAD] sm:text-sm"
+              >
+                Scroll to Explore
+              </button>
+              <button
+                type="button"
+                onClick={() => smoothScrollTo("#who-we-are")}
+                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[#0D4F49]/30 bg-[#0B2225] px-3.5 py-2 text-xs font-semibold tracking-[0.04em] text-white shadow-md transition duration-300 hover:border-[#3FBFAD] hover:text-[#7CE8DA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] dark:border-white/20 dark:bg-[#11171A]/90 sm:px-4 sm:text-sm"
+              >
+                <span>Scroll down &amp; dive in ↓</span>
+              </button>
             </div>
           </div>
         </section>
@@ -636,7 +641,7 @@ function LandingPageContent() {
         {/* 3. NEARBY EVENTS STORY SECTION */}
         <section
           id="nearby-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-24 sm:px-8"
+          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-12">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
@@ -743,7 +748,7 @@ function LandingPageContent() {
         {/* 3. VOLUNTEERS & FIELD WORKFLOWS SECTION — Morph Target: Group of People */}
         <section
           id="volunteers-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-24 sm:px-8"
+          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-12">
             <div className="max-w-3xl space-y-4">
@@ -758,7 +763,7 @@ function LandingPageContent() {
                   { text: "Every shift works from registration to" },
                   { text: "verified sign-out", highlight: true }
                 ]}
-                className="font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#F5F7F7] sm:text-5xl"
+                className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#F5F7F7] sm:text-5xl"
               />
             </div>
 
@@ -797,7 +802,7 @@ function LandingPageContent() {
         <section
           id="impact-showcase"
           data-dissolve-progress="0.000"
-          className={`relative min-h-[190vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
+          className={`relative min-h-[155vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
         >
           <div className="sticky top-16 flex min-h-[calc(100vh-4rem)] flex-col items-center justify-between gap-4 px-4 pb-28 pt-8 sm:gap-5 sm:px-8 sm:pb-32 sm:pt-10">
             <div className="mx-auto max-w-3xl space-y-2 text-center">
@@ -849,7 +854,7 @@ function LandingPageContent() {
         {/* 5. VERIFIED IMPACT COUNTERS SECTION */}
         <section
           id="impact-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-24 sm:px-8"
+          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-12">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
@@ -914,7 +919,7 @@ function LandingPageContent() {
         {/* 5. VOICES — DRAGGABLE HORIZONTAL CAROUSEL */}
         <section
           id="voices-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/90 px-4 py-24 sm:px-8"
+          className="relative border-t border-white/10 bg-[#0B0F10]/90 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-10">
             <div className="max-w-3xl space-y-4">
@@ -927,7 +932,7 @@ function LandingPageContent() {
                   { text: "Trusted by organizers and" },
                   { text: "neighborhood volunteers", highlight: true }
                 ]}
-                className="font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#F5F7F7] sm:text-5xl"
+                className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#F5F7F7] sm:text-5xl"
               />
             </div>
 
@@ -942,8 +947,8 @@ function LandingPageContent() {
         <KeepScrollingNextPage nextPath="/nearby" labelEn="nearby map" />
       </main>
 
-      {/* 7. CLEAN FOOTER WITH GENEROUS DOCK CLEARANCE */}
-      <footer className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-28 pt-12 text-[#D2DCDE] sm:px-8">
+      {/* 7. CLEAN FOOTER (FloatingDock auto-hides when footer enters view) */}
+      <footer id="landing-footer" className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-12 pt-12 text-[#D2DCDE] sm:px-8 sm:pb-16">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-[#3FBFAD]">
