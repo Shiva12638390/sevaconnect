@@ -8,7 +8,8 @@ interface SnowFlake {
   vx: number;
   vy: number;
   radius: number;
-  depth: 0 | 1 | 2; // 0: far sharp slow, 1: mid, 2: near large soft blurred
+  depth: 0 | 1 | 2 | 3; // 0: far blur 4.5px, 1: mid-far blur 2px, 2: mid blur 0.9px, 3: crisp sharp foreground crystal
+  driftSpeedX: number;
   phase: number;
   swayFreq: number;
   swayAmp: number;
@@ -120,7 +121,7 @@ export function GlobalParticleOverlay() {
     let lastFrameMs = performance.now();
     let avgFps = 60;
 
-    let snowTargetCount = isMobile ? 64 : 150;
+    let snowTargetCount = isMobile ? 28 : 54;
     const maxTransientParticles = isMobile ? 420 : 1200;
 
     const flakes: SnowFlake[] = [];
@@ -145,77 +146,113 @@ export function GlobalParticleOverlay() {
       if (oCtx) draw(oCtx, size * 0.5);
       return off;
     };
+    void createSprite;
 
-    // Cached offscreen sprites avoid per-flake ctx.shadowBlur (major GPU/CPU win)
-    const darkSharpSprite = createSprite(32, (oCtx, r) => {
-      const g = oCtx.createRadialGradient(r, r, r * 0.1, r, r, r * 0.92);
-      g.addColorStop(0, "rgba(255, 255, 255, 1)");
-      g.addColorStop(0.68, "rgba(245, 248, 250, 0.92)");
-      g.addColorStop(1, "rgba(245, 248, 250, 0)");
-      oCtx.fillStyle = g;
-      oCtx.beginPath();
-      oCtx.arc(r, r, r * 0.92, 0, Math.PI * 2);
-      oCtx.fill();
-    });
+    // Pre-render 4 optical depth-of-field ornate hexagonal snowflake sprites once offscreen (zero per-frame blur cost)
+    const bakeCrystalSprite = (size: number, color: string, blurPx: number) => {
+      const off = document.createElement("canvas");
+      off.width = size;
+      off.height = size;
+      const oCtx = off.getContext("2d");
+      if (!oCtx) return off;
+      const r = size * 0.5;
+      oCtx.save();
+      if ("filter" in oCtx && blurPx > 0) {
+        oCtx.filter = `blur(${blurPx}px)`;
+      }
+      oCtx.translate(r, r);
+      oCtx.textAlign = "center";
+      oCtx.textBaseline = "middle";
+      oCtx.fillStyle = color;
+      // Crisp geometric 6-point dendritic crystal matching the CSS Snowfall reference look reliably across all OS fonts
+      const arm = r * 0.66;
+      oCtx.strokeStyle = color;
+      oCtx.lineCap = "round";
+      for (let k = 0; k < 6; k++) {
+        oCtx.save();
+        oCtx.rotate((Math.PI * 2 * k) / 6);
+        oCtx.lineWidth = Math.max(1.8, size * 0.036);
+        oCtx.beginPath();
+        oCtx.moveTo(0, 0);
+        oCtx.lineTo(0, -arm);
+        oCtx.stroke();
 
-    const darkBlurSprite = createSprite(48, (oCtx, r) => {
-      const g = oCtx.createRadialGradient(r, r, 0, r, r, r);
-      g.addColorStop(0, "rgba(248, 252, 255, 0.95)");
-      g.addColorStop(0.42, "rgba(240, 248, 252, 0.52)");
-      g.addColorStop(0.75, "rgba(235, 245, 250, 0.14)");
-      g.addColorStop(1, "rgba(235, 245, 250, 0)");
-      oCtx.fillStyle = g;
+        // Twin double-chevron side branches for authentic crystalline geometry
+        const branches: Array<[number, number]> = [
+          [arm * 0.42, arm * 0.27],
+          [arm * 0.68, arm * 0.2],
+          [arm * 0.87, arm * 0.11]
+        ];
+        oCtx.lineWidth = Math.max(1.3, size * 0.026);
+        for (const [dist, bLen] of branches) {
+          oCtx.beginPath();
+          oCtx.moveTo(0, -dist);
+          oCtx.lineTo(-bLen, -dist - bLen * 0.58);
+          oCtx.moveTo(0, -dist);
+          oCtx.lineTo(bLen, -dist - bLen * 0.58);
+          oCtx.stroke();
+        }
+        oCtx.restore();
+      }
       oCtx.beginPath();
-      oCtx.arc(r, r, r, 0, Math.PI * 2);
+      oCtx.arc(0, 0, Math.max(1.8, size * 0.035), 0, Math.PI * 2);
       oCtx.fill();
-    });
+      oCtx.restore();
+      return off;
+    };
 
-    const lightSharpSprite = createSprite(32, (oCtx, r) => {
-      oCtx.fillStyle = "rgba(207, 227, 230, 0.95)";
-      oCtx.beginPath();
-      oCtx.arc(r, r, r * 0.66, 0, Math.PI * 2);
-      oCtx.fill();
-      oCtx.strokeStyle = "rgba(63, 191, 173, 0.48)";
-      oCtx.lineWidth = 1.8;
-      oCtx.stroke();
-    });
+    // 4 DOF tiers: [0] blur 4.5px far, [1] blur 2px mid-far, [2] blur 0.9px mid, [3] crisp 0px foreground
+    const darkTierSprites = [
+      bakeCrystalSprite(96, "rgba(255, 255, 255, 0.9)", 4.8),
+      bakeCrystalSprite(96, "rgba(255, 255, 255, 0.94)", 2.1),
+      bakeCrystalSprite(96, "rgba(255, 255, 255, 0.96)", 0.9),
+      bakeCrystalSprite(96, "rgba(255, 255, 255, 1)", 0)
+    ];
 
-    const lightBlurSprite = createSprite(48, (oCtx, r) => {
-      const g = oCtx.createRadialGradient(r, r, 0, r, r, r);
-      g.addColorStop(0, "rgba(207, 227, 230, 0.92)");
-      g.addColorStop(0.45, "rgba(170, 210, 212, 0.48)");
-      g.addColorStop(0.8, "rgba(63, 191, 173, 0.14)");
-      g.addColorStop(1, "rgba(63, 191, 173, 0)");
-      oCtx.fillStyle = g;
-      oCtx.beginPath();
-      oCtx.arc(r, r, r, 0, Math.PI * 2);
-      oCtx.fill();
-    });
+    const lightTierSprites = [
+      bakeCrystalSprite(96, "rgba(116, 174, 180, 0.72)", 4.6),
+      bakeCrystalSprite(96, "rgba(96, 160, 166, 0.78)", 2.0),
+      bakeCrystalSprite(96, "rgba(74, 146, 150, 0.85)", 0.85),
+      bakeCrystalSprite(96, "rgba(44, 128, 128, 0.9)", 0)
+    ];
 
     const makeFlake = (scatterY = false): SnowFlake => {
       const r = Math.random();
-      const depth: 0 | 1 | 2 = r < 0.56 ? 0 : r < 0.86 ? 1 : 2;
+      const depth: 0 | 1 | 2 | 3 = r < 0.2 ? 0 : r < 0.44 ? 1 : r < 0.7 ? 2 : 3;
       const radius =
         depth === 0
-          ? 1.1 + Math.random() * 1.1
+          ? 12 + Math.random() * 4   // far heavily blurred (~24–32px sprite footprint)
           : depth === 1
-            ? 2.1 + Math.random() * 1.4
-            : 3.4 + Math.random() * 1.4; // ~2px..9px diameter
-      const baseSpeed = depth === 0 ? 18 + Math.random() * 14 : depth === 1 ? 34 + Math.random() * 20 : 56 + Math.random() * 26;
+            ? 11 + Math.random() * 4 // mid-far blurred (~22–30px)
+            : depth === 2
+              ? 14 + Math.random() * 5 // mid softly blurred (~28–38px)
+              : 17 + Math.random() * 7; // crisp sharp foreground (~34–48px)
+      const fallDurationSec =
+        depth === 0
+          ? 13 + Math.random() * 4
+          : depth === 1
+            ? 10 + Math.random() * 3.5
+            : depth === 2
+              ? 8 + Math.random() * 2.5
+              : 6.2 + Math.random() * 2.2;
+      const baseSpeed = Math.max(38, (height * 1.15) / fallDurationSec);
+      const driftSpeedX = (Math.random() - 0.5) * (isMobile ? 22 : 38);
       return {
         x: Math.random() * width,
-        y: scatterY ? Math.random() * height : -12 - Math.random() * 40,
+        y: scatterY ? Math.random() * height : -radius * 2 - Math.random() * 60,
         vx: 0,
         vy: baseSpeed,
         radius,
         depth,
+        driftSpeedX,
         phase: Math.random() * Math.PI * 2,
-        swayFreq: 0.45 + Math.random() * 0.55,
-        swayAmp: depth === 0 ? 10 : depth === 1 ? 18 : 26,
+        swayFreq: 0.32 + Math.random() * 0.42,
+        swayAmp: depth === 0 ? 8 : depth === 1 ? 14 : depth === 2 ? 18 : 22,
         rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.8,
+        rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.2 + Math.random() * 0.55),
         twinklePhase: Math.random() * Math.PI * 2,
-        baseAlpha: depth === 0 ? 0.42 + Math.random() * 0.3 : depth === 1 ? 0.45 + Math.random() * 0.3 : 0.14 + Math.random() * 0.11 // foreground large blurred flakes <= 0.25
+        // Keep foreground large crystals gentle over content (<= 0.25) while crisp on dark sky edges
+        baseAlpha: depth === 0 ? 0.38 + Math.random() * 0.18 : depth === 1 ? 0.45 + Math.random() * 0.2 : depth === 2 ? 0.55 + Math.random() * 0.2 : 0.22 + Math.random() * 0.03
       };
     };
 
@@ -231,7 +268,7 @@ export function GlobalParticleOverlay() {
       height = Math.max(1, window.innerHeight);
       isMobile = width < 768;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      snowTargetCount = isMobile ? 64 : 150;
+      snowTargetCount = isMobile ? 28 : 54;
       cvs.width = Math.round(width * dpr);
       cvs.height = Math.round(height * dpr);
       cvs.style.width = `${width}px`;
@@ -493,32 +530,38 @@ export function GlobalParticleOverlay() {
         }
 
         f.vx *= Math.exp(-2.8 * dt);
-        f.x += (f.vx + sway * 0.35 + windAngle + gustX * (0.45 + f.depth * 0.25)) * dt;
-        f.y += (f.vy + gustY * (0.25 + f.depth * 0.15)) * dt;
+        f.x += (f.vx + f.driftSpeedX + sway * 0.35 + windAngle + gustX * (0.45 + f.depth * 0.15)) * dt;
+        f.y += (f.vy + gustY * (0.25 + f.depth * 0.1)) * dt;
         f.rot += f.rotSpeed * dt;
 
-        if (f.y > height + 14) {
-          f.y = -12;
+        if (f.y > height + f.radius * 2) {
+          f.y = -f.radius * 2;
           f.x = Math.random() * width;
           f.vx = 0;
         }
-        if (f.x > width + 18) f.x = -14;
-        if (f.x < -18) f.x = width + 14;
+        if (f.x > width + f.radius * 2) f.x = -f.radius * 1.5;
+        if (f.x < -f.radius * 2) f.x = width + f.radius * 1.5;
 
-        const twinkle = 0.72 + 0.28 * Math.sin(elapsed * 2.2 + f.twinklePhase);
-        const alpha = Math.min(f.depth === 2 ? 0.25 : 0.9, f.baseAlpha * twinkle);
-        const useBlur = enableBlur && f.depth === 2;
-        const drawRadius = useBlur ? f.radius * 2.0 : f.radius * 1.35;
+        const twinkle = 0.8 + 0.2 * Math.sin(elapsed * 2.0 + f.twinklePhase);
+        const alpha = Math.min(f.depth === 3 ? 0.25 : 0.85, f.baseAlpha * twinkle);
+        const tier = enableBlur ? f.depth : 3;
+        const drawRadius = f.radius;
         const drawSize = drawRadius * 2;
+        const darkImg = darkTierSprites[tier];
+        const lightImg = lightTierSprites[tier];
 
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.rot);
         if (isLightMix < 0.98) {
           ctx.globalAlpha = alpha * (1 - isLightMix);
-          ctx.drawImage(useBlur ? darkBlurSprite : darkSharpSprite, f.x - drawRadius, f.y - drawRadius, drawSize, drawSize);
+          ctx.drawImage(darkImg, -drawRadius, -drawRadius, drawSize, drawSize);
         }
         if (isLightMix > 0.02) {
           ctx.globalAlpha = alpha * isLightMix;
-          ctx.drawImage(useBlur ? lightBlurSprite : lightSharpSprite, f.x - drawRadius, f.y - drawRadius, drawSize, drawSize);
+          ctx.drawImage(lightImg, -drawRadius, -drawRadius, drawSize, drawSize);
         }
+        ctx.restore();
       }
       ctx.globalAlpha = 1;
 

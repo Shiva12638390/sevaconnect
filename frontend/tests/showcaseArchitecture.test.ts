@@ -58,7 +58,10 @@ test("LandingPage unifies #0B0F10 theme with #3FBFAD teal, #F28C28 orange, lazy 
     "data-dissolve-progress",
     "People first.",
     "Verified impact.",
-    "Explore drives",
+    "Apply to Volunteer",
+    "Explore Nearby Events",
+    "Member Sign In",
+    "Scroll to Explore",
     "sm:pb-36",
     "CustomCursor",
     "MagneticButton",
@@ -75,7 +78,13 @@ test("LandingPage unifies #0B0F10 theme with #3FBFAD teal, #F28C28 orange, lazy 
   }
 
   assert.equal(landing.includes("ParticleHero"), false, "LandingPage must replace ParticleHero with SharedWebGLStage");
+  assert.equal(landing.includes("Explore drives"), false, "First section must not duplicate Explore drives action");
+  assert.equal(landing.includes("Scroll to begin"), false, "First section must not duplicate scroll cue");
+  assert.equal(landing.includes("Explore nearby drives ↓"), false, "Wordmark lower rail must not repeat Explore CTA");
   assert.match(landing, /lazy\(\(\)\s*=>\s*import\([^)]*SharedWebGLStage["']\)\)/);
+
+  const heroCanvasSrc = readSrc("components/landing/HeroCursorCanvas.tsx");
+  assert.equal(/\b(driftX|driftY|returnSpeed|returnFactor|lastInteractAt)\b/.test(heroCanvasSrc), false, "HeroCursorCanvas must stay still at rest with no ambient drift or return-to-origin");
 
   for (const banned of ["violet", "purple", "fuchsia", "#a855f7", "#8b5cf6", "globe"]) {
     assert.equal(landing.toLowerCase().includes(banned), false, `LandingPage must not include banned visual token: ${banned}`);

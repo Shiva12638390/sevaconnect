@@ -112,6 +112,44 @@ const WORKFLOW_PILLARS = [
   }
 ];
 
+const IMPACT_SLIDES = [
+  {
+    id: "environment",
+    eyebrow: "Field Impact in Focus · 01 / 03",
+    lead: "From local drives to",
+    accent: "lasting proof",
+    src: "/images/ngo-field-impact.jpg",
+    alt: "Volunteers planting saplings together beside a lake during a community field drive",
+    stats: "18,450+ verified hours · 120+ NGO chapters · 340+ neighborhood drives",
+    cta: "Explore Nearby Drives",
+    to: "/nearby"
+  },
+  {
+    id: "education",
+    eyebrow: "Education & Mentoring · 02 / 03",
+    lead: "From weekend lessons to",
+    accent: "lasting futures",
+    src: "/images/ngo-field-education.jpg",
+    alt: "Young adult volunteers leading an outdoor courtyard reading and science mentoring circle with smiling students",
+    stats: "4,200+ mentoring hours · 48+ learning hubs · 1,650+ students supported",
+    cta: "View Education Drives",
+    to: "/events"
+  },
+  {
+    id: "health",
+    eyebrow: "Community Health · 03 / 03",
+    lead: "From neighborhood care to",
+    accent: "trusted records",
+    src: "/images/ngo-field-health.jpg",
+    alt: "Community health volunteers assisting elderly residents and a family at a bright open-air vision checkup camp",
+    stats: "3,750+ clinic hours · 62+ health camps · 9,400+ families guided",
+    cta: "Find Health Camps",
+    to: "/nearby"
+  }
+] as const;
+
+const IMPACT_SLIDE_URLS = IMPACT_SLIDES.map((slide) => slide.src);
+
 function StaticHeroBackdrop() {
   return (
     <div
@@ -231,6 +269,7 @@ function LandingPageContent() {
   const storyProgressRef = useRef<number>(0);
   const [stageReady, setStageReady] = useState(false);
   const [entryShutterActive, setEntryShutterActive] = useState(false);
+  const [activeShowcaseSlide, setActiveShowcaseSlide] = useState(0);
 
   // Sync top teal scroll progress rail smoothly with Lenis and fallback native scroll
   useLenis(({ progress }) => {
@@ -274,7 +313,7 @@ function LandingPageContent() {
   useEffect(() => {
     const syncHeaderTone = () => {
       const heroEl = document.getElementById("hero");
-      const showcaseIds = ["impact-showcase", "impact-showcase-2", "impact-showcase-3"];
+      const showcaseEl = document.getElementById("impact-showcase");
       const probeY = 80;
       const inHero = heroEl
         ? (() => {
@@ -282,12 +321,12 @@ function LandingPageContent() {
             return r.top <= probeY && r.bottom > probeY;
           })()
         : false;
-      const inShowcase = showcaseIds.some((id) => {
-        const el = document.getElementById(id);
-        if (!el) return false;
-        const r = el.getBoundingClientRect();
-        return r.top <= probeY && r.bottom > probeY;
-      });
+      const inShowcase = showcaseEl
+        ? (() => {
+            const r = showcaseEl.getBoundingClientRect();
+            return r.top <= probeY && r.bottom > probeY;
+          })()
+        : false;
       const isDarkBand = inHero ? theme === "dark" : !inShowcase;
       window.dispatchEvent(
         new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: isDarkBand } })
@@ -464,26 +503,9 @@ function LandingPageContent() {
           ) : null}
           {!reducedMotion ? (
             <Suspense fallback={null}>
-              <PhotoDissolveSlotRegistrar />
-            </Suspense>
-          ) : null}
-          {!reducedMotion ? (
-            <Suspense fallback={null}>
               <PhotoDissolveSlotRegistrar
-                id="photo-dissolve-2"
-                sectionId="impact-showcase-2"
-                imageUrl="/images/ngo-field-education.jpg"
-                priority={8}
-              />
-            </Suspense>
-          ) : null}
-          {!reducedMotion ? (
-            <Suspense fallback={null}>
-              <PhotoDissolveSlotRegistrar
-                id="photo-dissolve-3"
-                sectionId="impact-showcase-3"
-                imageUrl="/images/ngo-field-health.jpg"
-                priority={9}
+                imageUrls={IMPACT_SLIDE_URLS}
+                onSlideChange={setActiveShowcaseSlide}
               />
             </Suspense>
           ) : null}
@@ -549,21 +571,6 @@ function LandingPageContent() {
                 Neighbors, student chapters, and vetted NGOs united on one trusted ground record—so every hour served counts where it matters most.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1 sm:gap-4 sm:pt-2">
-                <MagneticButton variant="primary" to="/register" cursorLabel="Apply">
-                  Apply to Volunteer
-                </MagneticButton>
-                <BlurGlassMagneticLink to="/nearby" cursorLabel="Explore" ariaLabel="Explore drives">
-                  Explore drives
-                </BlurGlassMagneticLink>
-                <button
-                  type="button"
-                  onClick={() => smoothScrollTo("#hero")}
-                  className="inline-flex h-12 items-center gap-2 rounded-full border border-white/20 bg-[#0B1416]/70 px-5 text-sm font-semibold text-[#E5ECEC] backdrop-blur-md transition hover:border-[#3FBFAD] hover:text-[#3FBFAD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD]"
-                >
-                  <span>Scroll to begin ↓</span>
-                </button>
-              </div>
             </div>
           </div>
         </section>
@@ -679,21 +686,15 @@ function LandingPageContent() {
               </div>
             </div>
 
-            {/* Bottom hero rail comfortably above the floating dock */}
-            <div className="flex w-full items-center justify-between gap-3 pt-2">
+            {/* Single subtle scroll cue comfortably above the floating dock */}
+            <div className="flex w-full items-center justify-center pt-2 sm:justify-start">
               <button
                 type="button"
                 onClick={() => smoothScrollTo("#nearby-section")}
-                className="whitespace-nowrap text-xs font-semibold tracking-[0.12em] text-[#284245] transition hover:text-[#0D6B61] dark:text-[#9CA8AA] dark:hover:text-[#3FBFAD] sm:text-sm"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold tracking-[0.12em] text-[#284245] transition hover:text-[#0D6B61] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] dark:text-[#9CA8AA] dark:hover:text-[#3FBFAD] sm:text-sm"
               >
-                Scroll to Explore
-              </button>
-              <button
-                type="button"
-                onClick={() => smoothScrollTo("#nearby-section")}
-                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[#0D4F49]/30 bg-[#0B2225] px-3.5 py-2 text-xs font-semibold tracking-[0.04em] text-white shadow-md transition duration-300 hover:border-[#3FBFAD] hover:text-[#7CE8DA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3FBFAD] dark:border-white/20 dark:bg-[#11171A]/90 sm:px-4 sm:text-sm"
-              >
-                <span>Explore nearby drives ↓</span>
+                <span>Scroll to Explore</span>
+                <span aria-hidden="true">↓</span>
               </button>
             </div>
           </div>
@@ -858,98 +859,106 @@ function LandingPageContent() {
           </div>
         </section>
 
-        {/* 4. FIELD IMPACT SHOWCASE — Three sequential scroll-linked field photo dissolves */}
+        {/* 4. FIELD IMPACT SHOWCASE — Single sticky section cycling all 3 photo-to-tile dissolves back-to-back */}
         <ShutterTransition variant="band" className="border-t border-white/10" />
-        {[
-          {
-            id: "impact-showcase",
-            eyebrow: "Field Impact in Focus · 01 / 03",
-            lead: "From local drives to",
-            accent: "lasting proof",
-            src: "/images/ngo-field-impact.jpg",
-            alt: "Volunteers planting saplings together beside a lake during a community field drive",
-            stats: "18,450+ verified hours · 120+ NGO chapters · 340+ neighborhood drives",
-            cta: "Explore Nearby Drives",
-            to: "/nearby"
-          },
-          {
-            id: "impact-showcase-2",
-            eyebrow: "Education & Mentoring · 02 / 03",
-            lead: "From weekend lessons to",
-            accent: "lasting futures",
-            src: "/images/ngo-field-education.jpg",
-            alt: "Young adult volunteers leading an outdoor courtyard reading and science mentoring circle with smiling students",
-            stats: "4,200+ mentoring hours · 48+ learning hubs · 1,650+ students supported",
-            cta: "View Education Drives",
-            to: "/events"
-          },
-          {
-            id: "impact-showcase-3",
-            eyebrow: "Community Health · 03 / 03",
-            lead: "From neighborhood care to",
-            accent: "trusted records",
-            src: "/images/ngo-field-health.jpg",
-            alt: "Community health volunteers assisting elderly residents and a family at a bright open-air vision checkup camp",
-            stats: "3,750+ clinic hours · 62+ health camps · 9,400+ families guided",
-            cta: "Find Health Camps",
-            to: "/nearby"
-          }
-        ].map((item, idx) => (
-          <div key={item.id}>
-            {idx > 0 ? <ShutterTransition variant="band" className="border-t border-[#0B0F10]/15" /> : null}
-            <section
-              id={item.id}
-              data-dissolve-progress="0.000"
-              className={`relative min-h-[120vh] sm:min-h-[140vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
-            >
-              <div className="sticky top-16 flex min-h-[calc(100svh-4rem)] flex-col items-center justify-center gap-4 px-4 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 sm:gap-5 sm:px-8">
-                <div className="mx-auto max-w-3xl space-y-1.5 text-center">
+        <section
+          id="impact-showcase"
+          data-dissolve-progress="0.000"
+          data-dissolve-slide={String(activeShowcaseSlide)}
+          className={`relative ${reducedMotion ? "bg-[#F4F6F6] py-12" : "min-h-[340vh] bg-transparent sm:min-h-[360vh]"}`}
+        >
+          {reducedMotion ? (
+            <div className="mx-auto flex max-w-5xl flex-col gap-12 px-4 sm:px-8">
+              {IMPACT_SLIDES.map((slide) => (
+                <div key={slide.id} className="flex flex-col items-center gap-4 text-center">
                   <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0A5C53] sm:text-sm">
-                    {item.eyebrow}
+                    {slide.eyebrow}
                   </div>
                   <h2 className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#0B0F10] sm:text-5xl">
-                    {item.lead}{" "}
-                    <span className="font-serif font-medium italic text-[#0A5C53]">{item.accent}</span>
+                    {slide.lead}{" "}
+                    <span className="font-serif font-medium italic text-[#0A5C53]">{slide.accent}</span>
                   </h2>
-                </div>
-
-                {/* Large centered 3:2 anchor window showing the full NGO photo sharply at 0% */}
-                <div
-                  data-photo-dissolve-anchor=""
-                  className="relative flex aspect-[3/2] w-full max-w-[min(94vw,880px)] items-center justify-center sm:max-h-[58vh]"
-                >
                   <img
-                    src={item.src}
-                    alt={item.alt}
-                    loading={idx === 0 ? "eager" : "lazy"}
-                    className={`pointer-events-none h-full w-full rounded-xl object-cover ${
-                      reducedMotion ? "rounded-2xl shadow-2xl" : "scale-[1.008] transition-opacity duration-100"
-                    }`}
-                    style={
-                      reducedMotion
-                        ? undefined
-                        : { opacity: "var(--dissolve-img-opacity, 1)" }
-                    }
+                    src={slide.src}
+                    alt={slide.alt}
+                    className="aspect-[3/2] w-full max-w-[880px] rounded-2xl object-cover shadow-2xl"
                   />
-                </div>
-
-                <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
-                  <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/95 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
-                    {item.stats}
+                  <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6] px-4 py-1.5 text-sm font-semibold text-[#0B0F10] sm:text-base">
+                    {slide.stats}
                   </p>
-                  <Link
-                    to={item.to}
-                    data-cursor="Explore"
-                    className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-[#0B0F10] bg-[#0B0F10] px-5 text-sm font-bold text-[#F5F7F7] shadow-md transition hover:border-[#0A5C53] hover:bg-[#0A5C53] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5C53]"
-                  >
-                    <span>{item.cta}</span>
-                    <ArrowUpRight className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
-                  </Link>
                 </div>
-              </div>
-            </section>
-          </div>
-        ))}
+              ))}
+            </div>
+          ) : (
+            (() => {
+              const currentSlide = IMPACT_SLIDES[activeShowcaseSlide] ?? IMPACT_SLIDES[0];
+              return (
+                <div className="sticky top-16 flex min-h-[calc(100svh-4rem)] flex-col items-center justify-center gap-3.5 px-4 pb-[calc(88px+env(safe-area-inset-bottom))] pt-5 sm:gap-5 sm:px-8">
+                  <div className="mx-auto max-w-3xl space-y-1.5 text-center">
+                    <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0A5C53] transition-opacity duration-300 sm:text-sm">
+                      {currentSlide.eyebrow}
+                    </div>
+                    <h2 className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#0B0F10] sm:text-5xl">
+                      {currentSlide.lead}{" "}
+                      <span className="font-serif font-medium italic text-[#0A5C53]">{currentSlide.accent}</span>
+                    </h2>
+                  </div>
+
+                  {/* Single centered 3:2 anchor frame — each photo holds sharp then dissolves to reveal the next */}
+                  <div
+                    data-photo-dissolve-anchor=""
+                    className="relative flex aspect-[3/2] w-full max-w-[min(94vw,880px)] items-center justify-center sm:max-h-[56vh]"
+                  >
+                    {IMPACT_SLIDES.map((slide, idx) => (
+                      <img
+                        key={slide.id}
+                        src={slide.src}
+                        alt={slide.alt}
+                        loading={idx === 0 ? "eager" : "eager"}
+                        aria-hidden={idx !== activeShowcaseSlide}
+                        className="pointer-events-none absolute inset-0 h-full w-full rounded-xl object-cover scale-[1.008] transition-opacity duration-150"
+                        style={{
+                          opacity:
+                            idx === activeShowcaseSlide
+                              ? "var(--dissolve-img-opacity, 1)"
+                              : 0
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Compact progress dots + stats chip + CTA */}
+                  <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
+                    <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-3">
+                      <div className="inline-flex items-center gap-1.5" role="tablist" aria-label="Field impact photos">
+                        {IMPACT_SLIDES.map((slide, idx) => (
+                          <span
+                            key={slide.id}
+                            aria-label={`Photo ${idx + 1} of ${IMPACT_SLIDES.length}`}
+                            className={`h-2 rounded-full transition-all duration-300 ${
+                              idx === activeShowcaseSlide ? "w-7 bg-[#0A5C53]" : "w-2 bg-[#0B0F10]/20"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/95 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
+                        {currentSlide.stats}
+                      </p>
+                    </div>
+                    <Link
+                      to={currentSlide.to}
+                      data-cursor="Explore"
+                      className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-[#0B0F10] bg-[#0B0F10] px-5 text-sm font-bold text-[#F5F7F7] shadow-md transition hover:border-[#0A5C53] hover:bg-[#0A5C53] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5C53]"
+                    >
+                      <span>{currentSlide.cta}</span>
+                      <ArrowUpRight className="h-4 w-4 text-[#F28C28]" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+        </section>
         <ShutterTransition variant="band" className="border-t border-[#0B0F10]/15" />
 
         {/* 5. VERIFIED IMPACT COUNTERS SECTION */}

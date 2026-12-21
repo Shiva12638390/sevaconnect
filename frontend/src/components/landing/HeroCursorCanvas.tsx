@@ -104,7 +104,6 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
     const trail: TrailSample[] = [];
     const ripples: RippleWave[] = [];
     let lastRippleAt = 0;
-    let lastInteractAt = -10000;
 
     const pointer = {
       x: width * 0.72,
@@ -366,17 +365,14 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
 
       const dark = isDarkRef.current;
       const palette = getPalette(dark);
-      const elapsed = now * 0.001;
       const mobile = width < 768;
 
       const baseRadius = mobile ? 84 : 132;
       const mouseRadius = pointer.down ? baseRadius * 1.35 : baseRadius;
       const repelForce = pointer.down ? 48 : 34;
-      // Particles drift freely across screen for 2.4s after touch/pointer interaction, then flow back smoothly
-      const msSinceInteract = now - lastInteractAt;
-      const returnFactor = msSinceInteract < 2400 ? 0 : Math.min(1, (msSinceInteract - 2400) / 1400);
-      const returnSpeed = 0.022 * returnFactor;
-      const damping = msSinceInteract < 2400 ? 0.985 : 0.93;
+      // Keep the constellation fixed until pointer/touch movement disturbs it.
+      // Damping settles the impulse; there is no ambient drift or return-to-origin force.
+      const damping = 0.88;
       const maxSpeed = 9.2;
 
       pointer.haloX += (pointer.x - pointer.haloX) * 0.15;
@@ -432,19 +428,14 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       // Update and render Echooo stippled particles + chromatic displacement echoes
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const driftX = Math.sin(elapsed * 1.05 + p.phase) * (p.driftAmp * 1.4);
-        const driftY = Math.cos(elapsed * 0.9 + p.phase * 1.3 + p.ox * 0.004) * (p.driftAmp * 1.5);
-        const tx = p.ox + driftX;
-        const ty = p.oy + driftY;
-
-        if (pointer.active) {
+        if (pointer.active && pointer.speed > 0.8) {
           const dx = p.x - pointer.x;
           const dy = p.y - pointer.y;
           const distSq = dx * dx + dy * dy;
           if (distSq < mouseRadius * mouseRadius && distSq > 0.01) {
             const dist = Math.sqrt(distSq);
             const cosFactor = 0.5 * (1 + Math.cos((Math.PI * dist) / mouseRadius));
-            const force = repelForce * cosFactor * 0.18;
+            const force = repelForce * cosFactor * 0.18 * Math.min(1, pointer.speed / 12);
             const angle = Math.atan2(dy, dx);
             const curlAngle = angle + Math.PI * 0.5;
             p.vx += Math.cos(angle) * force + Math.cos(curlAngle) * force * 0.28;
@@ -452,10 +443,10 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
           }
         }
 
-        p.vx += (tx - p.x) * returnSpeed;
-        p.vy += (ty - p.y) * returnSpeed;
         p.vx *= damping;
         p.vy *= damping;
+        if (Math.abs(p.vx) < 0.015) p.vx = 0;
+        if (Math.abs(p.vy) < 0.015) p.vy = 0;
 
         const speedSq = p.vx * p.vx + p.vy * p.vy;
         if (speedSq > maxSpeed * maxSpeed) {
@@ -467,11 +458,10 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         p.x += p.vx;
         p.y += p.vy;
 
-        // Wrap freely drifting particles softly inside viewport bounds
-        if (p.x < -12) p.x = width + 10;
-        if (p.x > width + 12) p.x = -10;
-        if (p.y < -12) p.y = height + 10;
-        if (p.y > height + 12) p.y = -10;
+        // Keep displaced particles inside the field without teleporting them to another edge.
+        const pad = p.size + 2;
+        p.x = Math.max(pad, Math.min(width - pad, p.x));
+        p.y = Math.max(pad, Math.min(height - pad, p.y));
 
         // Fade particles to ~20% behind the tagline & CTA buttons so text stays razor sharp
         const inCopyBand =
@@ -481,7 +471,7 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
           p.y < height * (mobile ? 0.78 : 0.74);
         const copyFade = inCopyBand ? 0.2 : 1;
 
-        const disp = Math.hypot(p.x - tx, p.y - ty);
+        const disp = Math.hypot(p.x - p.ox, p.y - p.oy);
         const [r, g, b] = palette.tones[p.tone];
         const alphaBoost = Math.min(0.28, disp * 0.02);
         sCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(Math.min(1, p.baseAlpha + alphaBoost) * copyFade).toFixed(2)})`;
@@ -533,6 +523,18 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
 
       const localX = e.clientX - rect.left;
       const localY = e.clientY - rect.top;
+      if (!pointer.active) {
+        pointer.x = localX;
+        pointer.y = localY;
+        pointer.lastX = localX;
+        pointer.lastY = localY;
+        pointer.haloX = localX;
+        pointer.haloY = localY;
+        pointer.speed = 0;
+        pointer.active = true;
+        return;
+      }
+
       const dx = localX - pointer.lastX;
       const dy = localY - pointer.lastY;
       const stepDist = Math.hypot(dx, dy);
@@ -542,16 +544,6 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       pointer.lastX = localX;
       pointer.lastY = localY;
       pointer.speed = Math.min(80, stepDist);
-
-      if (!pointer.active) {
-        pointer.haloX = localX;
-        pointer.haloY = localY;
-        pointer.active = true;
-      }
-      if (stepDist > 1.5) {
-        lastInteractAt = performance.now();
-      }
-
       if (stepDist > 3) {
         trail.push({ x: localX, y: localY, age: 1, speed: pointer.speed });
         if (trail.length > 36) {
@@ -578,7 +570,6 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
 
     const onPointerDown = () => {
       pointer.down = true;
-      lastInteractAt = performance.now();
       if (pointer.active && !reducedMotion) {
         ripples.push({
           x: pointer.x,

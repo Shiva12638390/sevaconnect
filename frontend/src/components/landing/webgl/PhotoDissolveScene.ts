@@ -24,6 +24,8 @@ export interface PhotoDissolveSlotOptions {
   anchorElementId?: string;
   /** Source photo URL sampled via offscreen <canvas> */
   imageUrl?: string;
+  /** Optional ordered sequence of photo URLs for multi-photo dissolve inside one section */
+  imageUrls?: readonly string[];
   /** Render priority within SharedWebGLStage */
   priority?: number;
   /** Initial dissolve progress in [0, 1] */
@@ -33,6 +35,7 @@ export interface PhotoDissolveSlotOptions {
 export interface PhotoDissolveSlot extends WebGLStageSlot {
   setProgress: (progress: number) => void;
   getProgress: () => number;
+  setImageIndex: (index: number) => void;
 }
 
 const DEFAULT_SECTION_IDS = ["impact-showcase"] as const;
@@ -199,7 +202,8 @@ export function createPhotoDissolveSlot(
   const isMobile = isMobileStageViewport(safeW);
   const grid = getPhotoGridDimensions(isMobile);
   const anchorId = options.anchorElementId ?? DEFAULT_ANCHOR_ID;
-  const imageUrl = options.imageUrl ?? PHOTO_DEFAULT_IMAGE_URL;
+  const _defaultImageUrl = options.imageUrl ?? PHOTO_DEFAULT_IMAGE_URL;
+  void _defaultImageUrl;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
@@ -294,16 +298,25 @@ export function createPhotoDissolveSlot(
   let pointerStrength = 0;
   let elapsedSec = 0;
   let disposed = false;
-  let img: HTMLImageElement | null = null;
 
-  // Sample real image pixels via offscreen <canvas> once loaded using aspect-preserving cover crop
-  if (typeof Image !== "undefined" && typeof document !== "undefined" && imageUrl) {
-    img = new Image();
-    if (/^https?:\/\//i.test(imageUrl)) {
-      img.crossOrigin = "anonymous";
+  const imageUrls =
+    options.imageUrls && options.imageUrls.length > 0
+      ? options.imageUrls
+      : [options.imageUrl ?? PHOTO_DEFAULT_IMAGE_URL];
+  const sampledPalettes: Array<Float32Array | null> = imageUrls.map(() => null);
+  const loadedImgs: Array<HTMLImageElement | null> = imageUrls.map(() => null);
+  let activeImageIdx = 0;
+
+  // Sample every photo URL once into cached Float32Array pixel buffers using aspect-preserving cover crop
+  const sampleImageAt = (index: number, url: string) => {
+    if (typeof Image === "undefined" || typeof document === "undefined" || !url) return;
+    const loader = new Image();
+    loadedImgs[index] = loader;
+    if (/^https?:\/\//i.test(url)) {
+      loader.crossOrigin = "anonymous";
     }
-    img.onload = () => {
-      if (disposed || !img) return;
+    loader.onload = () => {
+      if (disposed) return;
       const offscreen = document.createElement("canvas");
       offscreen.width = grid.cols;
       offscreen.height = grid.rows;
@@ -313,8 +326,8 @@ export function createPhotoDissolveSlot(
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
-      const natW = Math.max(1, img.naturalWidth || img.width);
-      const natH = Math.max(1, img.naturalHeight || img.height);
+      const natW = Math.max(1, loader.naturalWidth || loader.width);
+      const natH = Math.max(1, loader.naturalHeight || loader.height);
       const srcAspect = natW / natH;
       const dstAspect = grid.cols / grid.rows;
       let sx = 0;
@@ -328,21 +341,39 @@ export function createPhotoDissolveSlot(
         sh = natW / dstAspect;
         sy = (natH - sh) * 0.5;
       }
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, grid.cols, grid.rows);
+      ctx.drawImage(loader, sx, sy, sw, sh, 0, 0, grid.cols, grid.rows);
 
       try {
         const pixels = ctx.getImageData(0, 0, grid.cols, grid.rows).data;
-        fillColorsFromRgba(colorData, pixels, grid.count);
-        colorAttr.needsUpdate = true;
+        const buf = new Float32Array(grid.count * 3);
+        fillColorsFromRgba(buf, pixels, grid.count);
+        sampledPalettes[index] = buf;
+        if (activeImageIdx === index) {
+          colorData.set(buf);
+          colorAttr.needsUpdate = true;
+        }
       } catch {
         // Keep procedural fallback cleanly if canvas is tainted
       }
     };
-    img.onerror = () => {
+    loader.onerror = () => {
       // Keep procedural fallback silently if image is missing or unreachable
     };
-    img.src = imageUrl;
-  }
+    loader.src = url;
+  };
+
+  imageUrls.forEach((url, i) => sampleImageAt(i, url));
+
+  const setImageIndex = (nextIdx: number) => {
+    const clampedIdx = Math.max(0, Math.min(imageUrls.length - 1, Math.floor(nextIdx)));
+    if (clampedIdx === activeImageIdx) return;
+    activeImageIdx = clampedIdx;
+    const cached = sampledPalettes[clampedIdx];
+    if (cached) {
+      colorData.set(cached);
+      colorAttr.needsUpdate = true;
+    }
+  };
 
   const syncAnchorBounds = () => {
     if (typeof document === "undefined") return;
@@ -435,10 +466,13 @@ export function createPhotoDissolveSlot(
 
   const dispose = () => {
     disposed = true;
-    if (img) {
-      img.onload = null;
-      img.onerror = null;
-      img = null;
+    for (let i = 0; i < loadedImgs.length; i++) {
+      const loader = loadedImgs[i];
+      if (loader) {
+        loader.onload = null;
+        loader.onerror = null;
+        loadedImgs[i] = null;
+      }
     }
     scene.remove(root);
     root.remove(mesh);
@@ -457,6 +491,7 @@ export function createPhotoDissolveSlot(
     resize,
     setProgress,
     getProgress,
+    setImageIndex,
     dispose
   };
 }
