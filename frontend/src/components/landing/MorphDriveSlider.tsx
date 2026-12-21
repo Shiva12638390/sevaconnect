@@ -31,7 +31,7 @@ const CHAPTER_SLIDES: MorphChapterSlide[] = [
     chapter: "Bengaluru Chapter",
     cause: "Environment",
     title: "Bellandur Catchment & Sapling Grid",
-    telemetry: "68 / 80 Volunteers · 100m Geofence",
+    telemetry: "68 / 80 Volunteers · Check-in radius",
     summary: "Shoreline native buffer planting with GPS-locked ward attendance and sapling geotags.",
     ctaLabel: "Inspect Chapter Map",
     ctaHref: "/nearby",
@@ -51,7 +51,7 @@ const CHAPTER_SLIDES: MorphChapterSlide[] = [
     chapter: "Pune Chapter",
     cause: "Education",
     title: "AshaKiran Evening STEM Hubs",
-    telemetry: "34 / 40 Mentors · Conflict-Free Shifts",
+    telemetry: "34 / 40 Mentors · Open shifts",
     summary: "Small-group STEM mentorship across neighborhood classrooms with Marathi & Hindi packs.",
     ctaLabel: "Explore Pune Drives",
     ctaHref: "/events",
@@ -71,7 +71,7 @@ const CHAPTER_SLIDES: MorphChapterSlide[] = [
     chapter: "Chennai Chapter",
     cause: "Healthcare",
     title: "Swasthya Mobile Vision Triage",
-    telemetry: "46 / 50 Clinicians · Offline Signed QR",
+    telemetry: "46 / 50 Volunteers · QR check-in",
     summary: "Community eye screening stations powered by single-use QR badges and instant triage intake.",
     ctaLabel: "Open Screening Drives",
     ctaHref: "/nearby",
@@ -91,7 +91,7 @@ const CHAPTER_SLIDES: MorphChapterSlide[] = [
     chapter: "Kochi Chapter",
     cause: "Disaster Relief",
     title: "NagarSahayak Relief Kit Depot",
-    telemetry: "92 / 100 Crew · IST Window Locked",
+    telemetry: "92 / 100 Crew · Scheduled shifts",
     summary: "Rapid monsoon readiness logistics coordinated through 100-meter depot geofences and roll calls.",
     ctaLabel: "View Relief Roster",
     ctaHref: "/events",
@@ -520,22 +520,22 @@ export function MorphDriveSlider() {
 
   return (
     <section
-      id="chapter-morph"
-      className="relative z-10 border-t border-border bg-background px-4 py-20 text-foreground sm:px-8 sm:py-28"
+      id="regional-chapters"
+      className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] text-[#F5F7F7] sm:px-8"
     >
       <div className="mx-auto max-w-7xl space-y-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.22em] text-teal-700 dark:text-teal-300">
-              <span className="h-2 w-2 rounded-full bg-ember-500" />
-              <span>Chapter Morph Carousel · Live Canvas</span>
+            <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#3FBFAD]">
+              <span className="h-2 w-2 rounded-full bg-[#F28C28]" />
+              <span>REGIONAL CHAPTERS</span>
             </div>
-            <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-foreground sm:text-5xl">
+            <h2 className="mt-2 font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#F5F7F7] sm:text-5xl">
               Regional Chapters in Motion
             </h2>
           </div>
-          <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-            Switch drives across Bengaluru, Pune, Chennai, and Kochi to preview wave-morphed field telemetry stages.
+          <p className="max-w-md text-base leading-relaxed text-[#D2DCDE] sm:text-[15px]">
+            Browse active volunteer drives across Bengaluru, Pune, Chennai, and Kochi.
           </p>
         </div>
 
@@ -545,7 +545,7 @@ export function MorphDriveSlider() {
           aria-roledescription="carousel"
           aria-label="Regional community chapters"
           tabIndex={0}
-          data-cursor="Morph"
+          data-cursor="Slide"
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") {
               e.preventDefault();
@@ -588,7 +588,7 @@ export function MorphDriveSlider() {
 
           {/* Top Bar: Chapter Index Pill + Circular Prev/Next Controls */}
           <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex items-center justify-between gap-3 sm:inset-x-6 sm:top-6">
-            <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#051216]/85 px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-teal-200 backdrop-blur-md">
+            <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#051216]/90 px-3.5 py-1.5 font-mono text-xs font-bold uppercase tracking-[0.16em] text-teal-200 backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-ember-400" />
               <span>
                 {currentSlide.indexLabel} / 0{CHAPTER_SLIDES.length}
@@ -622,19 +622,19 @@ export function MorphDriveSlider() {
           {/* Bottom Bar: Bottom-Left Floating Title Pill + Bottom-Right Pill Dots */}
           <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-col gap-3 sm:inset-x-6 sm:bottom-6 sm:flex-row sm:items-end sm:justify-between">
             <div className="pointer-events-auto max-w-lg rounded-2xl border border-white/15 bg-[#051216]/90 p-4 text-white shadow-2xl backdrop-blur-md sm:p-5">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.14em]">
                 <span className="rounded-full bg-teal-500/20 px-2.5 py-0.5 text-teal-200">
                   {currentSlide.cause}
                 </span>
                 <span className="inline-flex items-center gap-1 text-orange-200">
-                  <MapPin className="h-3 w-3 text-ember-400" aria-hidden="true" />
+                  <MapPin className="h-3.5 w-3.5 text-ember-400" aria-hidden="true" />
                   {currentSlide.telemetry}
                 </span>
               </div>
-              <h3 className="mt-2 font-display text-lg font-extrabold tracking-tight text-white sm:text-2xl">
+              <h3 className="mt-2 font-display text-xl font-extrabold leading-[1.2] tracking-tight text-white sm:text-2xl">
                 {currentSlide.title}
               </h3>
-              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-200/85 sm:text-sm">
+              <p className="mt-1.5 text-base leading-relaxed text-slate-200 sm:text-[15px]">
                 {currentSlide.summary}
               </p>
               <div className="mt-3">

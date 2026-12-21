@@ -23,17 +23,17 @@ function readSrc(rel: string): string {
   return fs.readFileSync(path.join(rootDir, "src", rel), "utf8");
 }
 
-test("photo dissolve grid counts match 120x80 desktop (9,600) and 60x40 mobile (2,400)", () => {
-  assert.equal(PHOTO_GRID_COLS, 120);
-  assert.equal(PHOTO_GRID_ROWS, 80);
-  assert.equal(PHOTO_MOBILE_GRID_COLS, 60);
-  assert.equal(PHOTO_MOBILE_GRID_ROWS, 40);
+test("photo dissolve grid counts match 140x90 desktop (12,600) and 90x60 mobile (5,400)", () => {
+  assert.equal(PHOTO_GRID_COLS, 140);
+  assert.equal(PHOTO_GRID_ROWS, 90);
+  assert.equal(PHOTO_MOBILE_GRID_COLS, 90);
+  assert.equal(PHOTO_MOBILE_GRID_ROWS, 60);
 
   const desk = getPhotoGridDimensions(false);
-  assert.deepEqual(desk, { cols: 120, rows: 80, count: 9_600 });
+  assert.deepEqual(desk, { cols: 140, rows: 90, count: 12_600 });
 
   const mob = getPhotoGridDimensions(true);
-  assert.deepEqual(mob, { cols: 60, rows: 40, count: 2_400 });
+  assert.deepEqual(mob, { cols: 90, rows: 60, count: 5_400 });
 
   assert.equal(clampDissolveProgress(-0.5), 0);
   assert.equal(clampDissolveProgress(1.8), 1);

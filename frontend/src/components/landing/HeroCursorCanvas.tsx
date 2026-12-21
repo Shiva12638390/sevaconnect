@@ -45,8 +45,10 @@ interface RippleWave {
 function createSeededRng(seed: number) {
   let state = seed >>> 0;
   return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -102,6 +104,7 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
     const trail: TrailSample[] = [];
     const ripples: RippleWave[] = [];
     let lastRippleAt = 0;
+    let lastInteractAt = -10000;
 
     const pointer = {
       x: width * 0.72,
@@ -154,26 +157,33 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         [3, 4]
       ];
 
-      // 1) Organic stippled double-wave ribbons matching 04-hero-cursor-sweep.png
-      const streamCount = mobile ? 2 : 3;
-      const streamDots = Math.floor(targetCount * 0.62);
+      // 1) Full-height sweeping arcs & bands filling upper, center, AND lower half of the hero
+      const streamCount = mobile ? 3 : 4;
+      const streamDots = Math.floor(targetCount * 0.68);
       for (let i = 0; i < streamDots; i++) {
         const streamIdx = i % streamCount;
-        const u = (i / streamDots) * 1.08 - 0.04;
-        const x = u * w + (rng() - 0.5) * 20;
-        const waveFreq = streamIdx === 0 ? 1.55 : streamIdx === 1 ? 1.95 : 2.35;
-        const waveAmp = h * (streamIdx === 0 ? 0.14 : streamIdx === 1 ? 0.12 : 0.09);
-        const slopeOffset = streamIdx === 0 ? h * (0.64 - u * 0.34) : streamIdx === 1 ? h * (0.48 - u * 0.14) : h * (0.3 + u * 0.22);
+        const u = rng() * 1.08 - 0.04;
+        const x = u * w + (rng() - 0.5) * 28;
+        const waveFreq = streamIdx === 0 ? 1.5 : streamIdx === 1 ? 1.85 : streamIdx === 2 ? 2.1 : 1.4;
+        const waveAmp = h * (streamIdx === 0 ? 0.12 : streamIdx === 1 ? 0.11 : streamIdx === 2 ? 0.1 : 0.08);
+        const slopeOffset =
+          streamIdx === 0
+            ? h * (0.28 + u * 0.14)
+            : streamIdx === 1
+              ? h * (0.52 - u * 0.16)
+              : streamIdx === 2
+                ? h * (0.76 - u * 0.18)
+                : h * (0.86 - Math.sin(u * Math.PI) * 0.12);
         const baseY =
           slopeOffset +
           Math.sin(u * Math.PI * waveFreq + streamIdx * 1.15) * waveAmp +
-          Math.cos(u * Math.PI * 2.8 - streamIdx) * (h * 0.025);
-        const scatter = (rng() - 0.5) * (mobile ? 34 : 52) * (0.4 + rng() * 0.65);
-        const y = Math.min(h - 14, Math.max(14, baseY + scatter));
+          Math.cos(u * Math.PI * 2.6 - streamIdx) * (h * 0.028);
+        const scatter = (rng() - 0.5) * (mobile ? 32 : 48) * (0.4 + rng() * 0.65);
+        const y = Math.min(h - 16, Math.max(16, baseY + scatter));
 
         const toneRoll = rng();
         const tone: 0 | 1 | 2 | 3 =
-          streamIdx === 1 && u > 0.32 && u < 0.78 && toneRoll < 0.58
+          streamIdx === 1 && u > 0.3 && u < 0.76 && toneRoll < 0.56
             ? 2
             : toneRoll < 0.42
               ? 0
@@ -359,12 +369,15 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
       const elapsed = now * 0.001;
       const mobile = width < 768;
 
-      const baseRadius = mobile ? 76 : 118;
+      const baseRadius = mobile ? 84 : 132;
       const mouseRadius = pointer.down ? baseRadius * 1.35 : baseRadius;
-      const repelForce = pointer.down ? 36 : 24;
-      const returnSpeed = 0.052;
-      const damping = 0.915;
-      const maxSpeed = 8.2;
+      const repelForce = pointer.down ? 48 : 34;
+      // Particles drift freely across screen for 2.4s after touch/pointer interaction, then flow back smoothly
+      const msSinceInteract = now - lastInteractAt;
+      const returnFactor = msSinceInteract < 2400 ? 0 : Math.min(1, (msSinceInteract - 2400) / 1400);
+      const returnSpeed = 0.022 * returnFactor;
+      const damping = msSinceInteract < 2400 ? 0.985 : 0.93;
+      const maxSpeed = 9.2;
 
       pointer.haloX += (pointer.x - pointer.haloX) * 0.15;
       pointer.haloY += (pointer.y - pointer.haloY) * 0.15;
@@ -484,6 +497,20 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         p.x += p.vx;
         p.y += p.vy;
 
+        // Wrap freely drifting particles softly inside viewport bounds
+        if (p.x < -12) p.x = width + 10;
+        if (p.x > width + 12) p.x = -10;
+        if (p.y < -12) p.y = height + 10;
+        if (p.y > height + 12) p.y = -10;
+
+        // Fade particles to ~20% behind the tagline & CTA buttons so text stays razor sharp
+        const inCopyBand =
+          p.x > width * (mobile ? 0.08 : 0.16) &&
+          p.x < width * (mobile ? 0.92 : 0.84) &&
+          p.y > height * (mobile ? 0.43 : 0.5) &&
+          p.y < height * (mobile ? 0.78 : 0.74);
+        const copyFade = inCopyBand ? 0.2 : 1;
+
         const disp = Math.hypot(p.x - tx, p.y - ty);
         if (disp > 1.6) {
           const echoRadius = Math.min(2.6, p.size * 0.92);
@@ -504,60 +531,37 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
 
         const [r, g, b] = palette.tones[p.tone];
         const alphaBoost = Math.min(0.32, disp * 0.025);
-        sCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(1, p.baseAlpha + alphaBoost).toFixed(2)})`;
+        sCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(Math.min(1, p.baseAlpha + alphaBoost) * copyFade).toFixed(2)})`;
         sCtx.beginPath();
         sCtx.arc(p.x, p.y, p.size + (p.isHub ? 0.5 : 0), 0, Math.PI * 2);
         sCtx.fill();
       }
 
-      // Sencruzo mix-blend-mode: screen ambient cursor-tracking soft spotlight halo
-      const haloRadius = mobile ? 160 : 260;
-      if (!dark) {
-        const lightHalo = sCtx.createRadialGradient(
+      // Subtle low-opacity halo only when the pointer is actively moving (no giant idle center blob)
+      if (pointer.active) {
+        const haloRadius = mobile ? 110 : 150;
+        const haloGrad = hCtx.createRadialGradient(
           pointer.haloX,
           pointer.haloY,
           4,
           pointer.haloX,
           pointer.haloY,
-          haloRadius * 0.92
+          haloRadius
         );
-        lightHalo.addColorStop(
-          0,
-          pointer.active ? "rgba(13, 148, 136, 0.13)" : "rgba(13, 148, 136, 0.06)"
-        );
-        lightHalo.addColorStop(
-          0.45,
-          pointer.active ? "rgba(249, 115, 22, 0.08)" : "rgba(249, 115, 22, 0.03)"
-        );
-        lightHalo.addColorStop(1, "rgba(13, 148, 136, 0)");
-        sCtx.fillStyle = lightHalo;
-        sCtx.beginPath();
-        sCtx.arc(pointer.haloX, pointer.haloY, haloRadius * 0.92, 0, Math.PI * 2);
-        sCtx.fill();
+        if (dark) {
+          haloGrad.addColorStop(0, "rgba(45, 212, 191, 0.16)");
+          haloGrad.addColorStop(0.55, "rgba(242, 140, 40, 0.06)");
+          haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        } else {
+          haloGrad.addColorStop(0, "rgba(13, 148, 136, 0.09)");
+          haloGrad.addColorStop(0.55, "rgba(242, 140, 40, 0.04)");
+          haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        }
+        hCtx.fillStyle = haloGrad;
+        hCtx.beginPath();
+        hCtx.arc(pointer.haloX, pointer.haloY, haloRadius, 0, Math.PI * 2);
+        hCtx.fill();
       }
-
-      const haloGrad = hCtx.createRadialGradient(
-        pointer.haloX,
-        pointer.haloY,
-        4,
-        pointer.haloX,
-        pointer.haloY,
-        haloRadius
-      );
-      if (dark) {
-        haloGrad.addColorStop(0, pointer.active ? "rgba(45, 212, 191, 0.30)" : "rgba(45, 212, 191, 0.16)");
-        haloGrad.addColorStop(0.38, pointer.active ? "rgba(34, 211, 238, 0.16)" : "rgba(34, 211, 238, 0.08)");
-        haloGrad.addColorStop(0.7, pointer.active ? "rgba(249, 115, 22, 0.12)" : "rgba(217, 70, 239, 0.05)");
-        haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      } else {
-        haloGrad.addColorStop(0, pointer.active ? "rgba(45, 212, 191, 0.22)" : "rgba(45, 212, 191, 0.10)");
-        haloGrad.addColorStop(0.45, pointer.active ? "rgba(251, 146, 60, 0.14)" : "rgba(251, 146, 60, 0.06)");
-        haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      }
-      hCtx.fillStyle = haloGrad;
-      hCtx.beginPath();
-      hCtx.arc(pointer.haloX, pointer.haloY, haloRadius, 0, Math.PI * 2);
-      hCtx.fill();
 
       // Secondary luminous screen trail inside halo canvas
       for (let i = 0; i < trail.length; i += 2) {
@@ -605,6 +609,9 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
         pointer.haloY = localY;
         pointer.active = true;
       }
+      if (stepDist > 1.5) {
+        lastInteractAt = performance.now();
+      }
 
       if (stepDist > 3) {
         trail.push({ x: localX, y: localY, age: 1, speed: pointer.speed });
@@ -632,6 +639,7 @@ export function HeroCursorCanvas({ className = "" }: HeroCursorCanvasProps = {})
 
     const onPointerDown = () => {
       pointer.down = true;
+      lastInteractAt = performance.now();
       if (pointer.active && !reducedMotion) {
         ripples.push({
           x: pointer.x,

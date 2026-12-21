@@ -7,11 +7,11 @@ import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 let hasShownOnPageLoad = false;
 
 const STATUS_SEQUENCE = [
-  "SEVA · PREPARING CIVIC LAYER",
-  "सेवा · MAPPING NEIGHBORHOOD NODES",
-  "ಸೇವೆ · SIGNING QR TOKENS",
-  "CONNECT · SYNCING IST LEDGERS",
-  "READY · FIELD ENGINE ONLINE"
+  "SEVA · GETTING THINGS READY",
+  "सेवा · FINDING NEARBY DRIVES",
+  "ಸೇವೆ · LOADING YOUR PASS",
+  "CONNECT · PREPARING SCHEDULES",
+  "READY · WELCOME"
 ];
 
 interface LandingPreloaderProps {
@@ -316,15 +316,15 @@ export function LandingPreloader({ onDone }: LandingPreloaderProps) {
         <div className="flex w-full max-w-5xl items-center justify-between border-b border-white/[0.08] pb-4">
           <div className="flex items-center gap-3">
             <span className="h-2 w-2 rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.8)]" />
-            <span className="font-mono text-[11px] uppercase tracking-[0.26em] text-teal-300">
-              SevaConnect · Civic Protocol
+            <span className="font-mono text-xs uppercase tracking-[0.22em] text-teal-200">
+              SevaConnect
             </span>
           </div>
           <button
             type="button"
             onClick={finishIntro}
             aria-label="Skip intro"
-            className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-white transition hover:border-orange-400 hover:bg-orange-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+            className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.16em] text-white transition hover:border-orange-400 hover:bg-orange-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
           >
             Skip intro
           </button>
@@ -400,8 +400,8 @@ export function LandingPreloader({ onDone }: LandingPreloaderProps) {
         </div>
 
         <div className="w-full max-w-md space-y-3 border-t border-white/[0.08] pt-4 text-center">
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] text-white/55">
-            <span>CIVIC FIELD ENGINE</span>
+          <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.18em] text-white/75">
+            <span>VOLUNTEER PORTAL</span>
             <span className="tabular-nums text-orange-300">{String(progress).padStart(3, "0")} / 100</span>
           </div>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-teal-200">

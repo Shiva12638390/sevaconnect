@@ -30,12 +30,17 @@ import {
 import { apiFetch } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import {
+  toggleMotionPreference,
+  usePrefersReducedMotion
+} from "../landing/usePrefersReducedMotion";
 import { subscribeToNearbyPush } from "../../lib/push";
 import { NotificationItem } from "../../types";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, wakingServer, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const reducedMotion = usePrefersReducedMotion();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useDisplayLocation();
@@ -241,8 +246,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isLandingRoute && !isScrolled
             ? "border-b border-transparent bg-transparent backdrop-blur-none"
             : isLandingRoute && landingHeaderDark
-              ? "border-b border-white/10 bg-[#0B0F10]/85 text-[#F5F7F7] backdrop-blur-xl"
-              : "border-b border-border/80 bg-white/80 text-foreground backdrop-blur-xl dark:bg-[#0B0F10]/85 dark:text-[#F5F7F7]"
+              ? "border-b border-white/10 bg-[#0B0F10]/90 text-[#F5F7F7] backdrop-blur-xl"
+              : isLandingRoute
+                ? "border-b border-[#0B0F10]/10 bg-[#FAFDFC]/95 text-[#0B1719] backdrop-blur-xl"
+                : "border-b border-border/80 bg-white/80 text-foreground backdrop-blur-xl dark:bg-[#0B0F10]/85 dark:text-[#F5F7F7]"
         }`}
       >
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:gap-6 sm:px-8">
@@ -356,6 +363,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {user.role}
               </span>
             )}
+
+            <button
+              type="button"
+              onClick={() => toggleMotionPreference()}
+              className={`btn-tactile hidden h-9 items-center whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition sm:inline-flex ${
+                isLandingRoute && landingHeaderDark
+                  ? "border-white/20 bg-white/[0.06] text-[#F5F7F7] hover:border-[#3FBFAD]"
+                  : "border-border bg-card text-foreground hover:bg-muted"
+              }`}
+              aria-label={`Motion effects ${reducedMotion ? "off" : "on"}`}
+            >
+              Motion: {reducedMotion ? "Off" : "On"}
+            </button>
 
             <button
               type="button"
@@ -532,6 +552,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 </motion.div>
               ))}
+              <button
+                type="button"
+                onClick={() => toggleMotionPreference()}
+                className="flex items-center justify-between rounded-2xl border border-white/15 bg-white/[0.06] px-5 py-3 text-base font-bold text-[#F5F7F7] transition hover:border-[#3FBFAD]"
+              >
+                <span>Motion</span>
+                <span className={reducedMotion ? "text-[#F28C28]" : "text-[#3FBFAD]"}>
+                  {reducedMotion ? "Off" : "On"}
+                </span>
+              </button>
             </nav>
 
             <p className="text-sm text-[#9CA8AA]">

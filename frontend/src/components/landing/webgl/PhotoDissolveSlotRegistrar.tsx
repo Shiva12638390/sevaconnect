@@ -30,14 +30,15 @@ export default function PhotoDissolveSlotRegistrar() {
 
     const applyProgress = (value: number) => {
       const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-      progressRef.current = clamped;
-      slotRef.current?.setProgress(clamped);
-      const formatted = clamped.toFixed(3);
+      // Hold full sharp photo across 0..0.16 scroll so visitors clearly see the complete image before tiles shatter
+      const dissolveP = clamped <= 0.16 ? 0 : Math.min(1, (clamped - 0.16) / 0.84);
+      progressRef.current = dissolveP;
+      slotRef.current?.setProgress(dissolveP);
+      const formatted = dissolveP.toFixed(3);
       if (sectionEl.getAttribute("data-dissolve-progress") !== formatted) {
         sectionEl.setAttribute("data-dissolve-progress", formatted);
       }
-      // Keep sharp full-resolution field photo cleanly opaque up to 3%, then cross-fade into the 120x80 tiles by 11%
-      const photoOpacity = clamped <= 0.03 ? 1 : Math.max(0, Math.min(1, 1 - (clamped - 0.03) / 0.08));
+      const photoOpacity = clamped <= 0.14 ? 1 : Math.max(0, Math.min(1, 1 - (clamped - 0.14) / 0.1));
       sectionEl.style.setProperty("--dissolve-img-opacity", photoOpacity.toFixed(3));
     };
 
@@ -45,8 +46,8 @@ export default function PhotoDissolveSlotRegistrar() {
 
     const trigger = ScrollTrigger.create({
       trigger: sectionEl,
-      start: "top 64px",
-      end: "bottom bottom",
+      start: "top 80px",
+      end: "bottom 96%",
       scrub: true,
       onUpdate: (self) => applyProgress(self.progress),
       onRefresh: (self) => applyProgress(self.progress)

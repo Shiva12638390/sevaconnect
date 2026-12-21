@@ -47,6 +47,8 @@ const PHOTO_DISSOLVE_VERTEX_SHADER = /* glsl */ `
   uniform vec2 uPlaneSize;
   uniform vec2 uGridSize;
   uniform vec2 uPointerTilt;
+  uniform vec2 uPointerLocal;
+  uniform float uPointerStrength;
 
   varying vec2 vUv;
   varying vec3 vColor;
@@ -79,8 +81,8 @@ const PHOTO_DISSOLVE_VERTEX_SHADER = /* glsl */ `
     float localP = p <= 0.0001 ? 0.0 : smoothstep(delay, 1.0, p);
     float easeOut = 1.0 - pow(1.0 - localP, 2.2);
 
-    // Base sharp photo tile footprint (small overlap eliminates sub-pixel seam hairlines at 0%)
-    vec2 tileSize = (uPlaneSize / uGridSize) * mix(1.032, 0.96, easeOut);
+    // Base sharp photo tile footprint (slight overlap eliminates sub-pixel seam hairlines at 0%)
+    vec2 tileSize = (uPlaneSize / uGridSize) * mix(1.045, 0.96, easeOut);
     float depthLayer = aScatter.w;
     float nearFactor = max(0.0, depthLayer);
     float scaleBoost = 1.0 + nearFactor * 0.65 * easeOut - max(0.0, -depthLayer) * 0.22 * easeOut;
@@ -100,10 +102,18 @@ const PHOTO_DISSOLVE_VERTEX_SHADER = /* glsl */ `
     ) * swirlAmp;
 
     vec2 homeWorld = aHomePos * uPlaneSize;
+    // Pointer/touch wind blows nearby tiles outward before settling smoothly back
+    vec2 pDiff = homeWorld - uPointerLocal;
+    float pDist = length(pDiff);
+    float blowRadius = max(0.55, uPlaneSize.y * 0.24);
+    float blowFactor = uPointerStrength * (1.0 - smoothstep(0.0, blowRadius, pDist));
+    vec2 blowDir = pDist > 0.001 ? normalize(pDiff) : vec2(0.7, 0.7);
+    vec2 blowOffset = blowDir * blowFactor * uPlaneSize.y * 0.26;
+
     vec3 worldPos = vec3(
-      homeWorld.x + aScatter.x * easeOut * uPlaneSize.x * 0.34 + swirlOffset.x,
-      homeWorld.y + aScatter.y * easeOut * uPlaneSize.y * 0.34 + swirlOffset.y,
-      aScatter.z * easeOut * 3.15
+      homeWorld.x + aScatter.x * easeOut * uPlaneSize.x * 0.34 + swirlOffset.x + blowOffset.x,
+      homeWorld.y + aScatter.y * easeOut * uPlaneSize.y * 0.34 + swirlOffset.y + blowOffset.y,
+      aScatter.z * easeOut * 3.15 + blowFactor * 0.9
     );
 
     // Subtle pointer tilt on the assembled/dissolving plane
@@ -247,7 +257,9 @@ export function createPhotoDissolveSlot(
     uTime: { value: 0 },
     uPlaneSize: { value: new THREE.Vector2(5.2, 3.45) },
     uGridSize: { value: new THREE.Vector2(grid.cols, grid.rows) },
-    uPointerTilt: { value: new THREE.Vector2(0, 0) }
+    uPointerTilt: { value: new THREE.Vector2(0, 0) },
+    uPointerLocal: { value: new THREE.Vector2(99, 99) },
+    uPointerStrength: { value: 0 }
   };
 
   const material = new THREE.ShaderMaterial({
@@ -277,14 +289,17 @@ export function createPhotoDissolveSlot(
   let targetTiltY = 0;
   let currentTiltX = 0;
   let currentTiltY = 0;
+  let pointerStrength = 0;
   let elapsedSec = 0;
   let disposed = false;
   let img: HTMLImageElement | null = null;
 
-  // Sample real image pixels via offscreen <canvas> once loaded
+  // Sample real image pixels via offscreen <canvas> once loaded using aspect-preserving cover crop
   if (typeof Image !== "undefined" && typeof document !== "undefined" && imageUrl) {
     img = new Image();
-    img.crossOrigin = "anonymous";
+    if (/^https?:\/\//i.test(imageUrl)) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => {
       if (disposed || !img) return;
       const offscreen = document.createElement("canvas");
@@ -295,7 +310,23 @@ export function createPhotoDissolveSlot(
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(img, 0, 0, grid.cols, grid.rows);
+
+      const natW = Math.max(1, img.naturalWidth || img.width);
+      const natH = Math.max(1, img.naturalHeight || img.height);
+      const srcAspect = natW / natH;
+      const dstAspect = grid.cols / grid.rows;
+      let sx = 0;
+      let sy = 0;
+      let sw = natW;
+      let sh = natH;
+      if (srcAspect > dstAspect) {
+        sw = natH * dstAspect;
+        sx = (natW - sw) * 0.5;
+      } else if (srcAspect < dstAspect) {
+        sh = natW / dstAspect;
+        sy = (natH - sh) * 0.5;
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, grid.cols, grid.rows);
 
       try {
         const pixels = ctx.getImageData(0, 0, grid.cols, grid.rows).data;
@@ -383,9 +414,21 @@ export function createPhotoDissolveSlot(
     currentTiltX += (targetTiltX - currentTiltX) * lerp;
     currentTiltY += (targetTiltY - currentTiltY) * lerp;
 
+    if (ctx.pointerActive) {
+      const visH = 2 * Math.tan((PHOTO_CAMERA_FOV_DEG * Math.PI) / 360) * PHOTO_CAMERA_Z;
+      const visW = visH * (currentWidth / currentHeight);
+      const worldPX = ctx.pointerNdcX * (visW * 0.5) - root.position.x;
+      const worldPY = ctx.pointerNdcY * (visH * 0.5) - root.position.y;
+      uniforms.uPointerLocal.value.set(worldPX, worldPY);
+      pointerStrength += (1 - pointerStrength) * Math.min(1, dt * 8);
+    } else {
+      pointerStrength *= Math.exp(-2.8 * dt);
+    }
+
     uniforms.uProgress.value = currentProgress;
     uniforms.uTime.value = elapsedSec;
     uniforms.uPointerTilt.value.set(currentTiltX, currentTiltY);
+    uniforms.uPointerStrength.value = pointerStrength;
   };
 
   const dispose = () => {

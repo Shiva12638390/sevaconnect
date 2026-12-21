@@ -42,7 +42,38 @@ export function FloatingDock() {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [activeSection, setActiveSection] = useState<string>("hero");
   const [footerVisible, setFooterVisible] = useState<boolean>(false);
+  const [scrollingDown, setScrollingDown] = useState<boolean>(false);
   const [canMagnify, setCanMagnify] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let lastY = window.scrollY;
+    let stopTimer: number | undefined;
+
+    const onScroll = () => {
+      const y = window.scrollY;
+      const delta = y - lastY;
+      if (y <= 16) {
+        setScrollingDown(false);
+      } else if (delta > 6) {
+        setScrollingDown(true);
+      } else if (delta < -6) {
+        setScrollingDown(false);
+      }
+      lastY = y;
+
+      if (stopTimer !== undefined) window.clearTimeout(stopTimer);
+      stopTimer = window.setTimeout(() => {
+        setScrollingDown(false);
+      }, 300);
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (stopTimer !== undefined) window.clearTimeout(stopTimer);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -108,11 +139,14 @@ export function FloatingDock() {
     return 1;
   };
 
+  const isHidden = footerVisible || scrollingDown;
+
   return (
     <nav
       aria-label="Landing quick dock"
-      className={`no-print fixed bottom-3 left-1/2 z-40 max-w-[calc(100vw-16px)] -translate-x-1/2 transition-all duration-300 sm:bottom-4 ${
-        footerVisible
+      data-dock-hidden={isHidden ? "true" : "false"}
+      className={`no-print fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-40 max-w-[calc(100vw-16px)] -translate-x-1/2 transition-all duration-300 sm:bottom-[max(1rem,env(safe-area-inset-bottom))] ${
+        isHidden
           ? "pointer-events-none translate-y-24 opacity-0"
           : "translate-y-0 opacity-100"
       }`}

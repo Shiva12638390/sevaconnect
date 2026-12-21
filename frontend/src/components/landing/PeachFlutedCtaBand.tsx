@@ -23,7 +23,7 @@ export function PeachFlutedCtaBand({
   return (
     <section
       id={id}
-      className={`relative border-t border-white/10 bg-[#0B0F10] px-4 py-20 sm:px-8 sm:py-28 ${className}`}
+      className={`relative border-t border-white/10 bg-[#0B0F10] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] sm:px-8 ${className}`}
     >
       <style>{`
         @keyframes sevaFlutedDriftA {

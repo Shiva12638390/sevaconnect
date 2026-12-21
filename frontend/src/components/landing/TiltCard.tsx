@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { emitCardParticleForm } from "./GlobalParticleOverlay";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 
 interface TiltCardProps {
@@ -21,6 +22,25 @@ export function TiltCard({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const reducedMotion = usePrefersReducedMotion();
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
+
+  useEffect(() => {
+    if (reducedMotion || !cardRef.current || typeof IntersectionObserver === "undefined") return;
+    const el = cardRef.current;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          const r = el.getBoundingClientRect();
+          emitCardParticleForm({
+            rect: { left: r.left, top: r.top, width: r.width, height: r.height }
+          });
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reducedMotion]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (reducedMotion || e.pointerType === "touch" || !cardRef.current) return;

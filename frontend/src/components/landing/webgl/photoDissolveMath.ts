@@ -3,10 +3,10 @@
  * Zero DOM or Three.js dependencies so unit tests and SSR execute directly in Node.
  */
 
-export const PHOTO_GRID_COLS = 120;
-export const PHOTO_GRID_ROWS = 80;
-export const PHOTO_MOBILE_GRID_COLS = 60;
-export const PHOTO_MOBILE_GRID_ROWS = 40;
+export const PHOTO_GRID_COLS = 140;
+export const PHOTO_GRID_ROWS = 90;
+export const PHOTO_MOBILE_GRID_COLS = 90;
+export const PHOTO_MOBILE_GRID_ROWS = 60;
 
 export const PHOTO_DEFAULT_IMAGE_URL = "/images/ngo-field-impact.jpg";
 export const PHOTO_CAMERA_FOV_DEG = 36;

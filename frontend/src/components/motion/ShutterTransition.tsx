@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { emitBandParticleSweep } from "../landing/GlobalParticleOverlay";
 import { usePrefersReducedMotion } from "../landing/usePrefersReducedMotion";
 
 export type ShutterTransitionVariant = "overlay" | "band";
@@ -196,6 +197,8 @@ export function ShutterTransition({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           observer.disconnect();
+          const rect = root.getBoundingClientRect();
+          emitBandParticleSweep({ y: rect.top + rect.height * 0.5, fromLight: false });
           playBandReveal();
         }
       },

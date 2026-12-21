@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { emitHeadingParticleForm } from "./GlobalParticleOverlay";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 
 export interface RevealToken {
@@ -42,10 +43,24 @@ export function RevealText({
     }
 
     let fallbackTimer: number | undefined;
+    let emitted = false;
+    const triggerReveal = () => {
+      setRevealed(true);
+      if (!emitted && el) {
+        emitted = true;
+        const rect = el.getBoundingClientRect();
+        emitHeadingParticleForm({
+          text: tokens.map((t) => t.text).join(" "),
+          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          dark: document.documentElement.classList.contains("dark") || rect.top > window.innerHeight * 0.2
+        });
+      }
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setRevealed(true);
+          triggerReveal();
           observer.disconnect();
         }
       },
@@ -55,7 +70,7 @@ export function RevealText({
 
     // Guarantee final visible state even if an observer callback is skipped on rapid scroll
     fallbackTimer = window.setTimeout(() => {
-      setRevealed(true);
+      triggerReveal();
       observer.disconnect();
     }, 1500);
 

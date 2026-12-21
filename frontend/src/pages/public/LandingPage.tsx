@@ -273,9 +273,34 @@ function LandingPageContent() {
   }, []);
 
   useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: theme === "dark" } })
-    );
+    const syncHeaderTone = () => {
+      const heroEl = document.getElementById("hero");
+      const showcaseEl = document.getElementById("impact-showcase");
+      const probeY = 80;
+      const inHero = heroEl
+        ? (() => {
+            const r = heroEl.getBoundingClientRect();
+            return r.top <= probeY && r.bottom > probeY;
+          })()
+        : window.scrollY < window.innerHeight * 0.85;
+      const inShowcase = showcaseEl
+        ? (() => {
+            const r = showcaseEl.getBoundingClientRect();
+            return r.top <= probeY && r.bottom > probeY;
+          })()
+        : false;
+      const isDarkBand = inHero ? theme === "dark" : !inShowcase;
+      window.dispatchEvent(
+        new CustomEvent("sevaconnect:landing-header", { detail: { open: true, dark: isDarkBand } })
+      );
+    };
+    syncHeaderTone();
+    window.addEventListener("scroll", syncHeaderTone, { passive: true });
+    window.addEventListener("resize", syncHeaderTone, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", syncHeaderTone);
+      window.removeEventListener("resize", syncHeaderTone);
+    };
   }, [theme]);
 
   // Scroll choreography coupling: pin hero cleanly and track progress across sections
@@ -349,26 +374,33 @@ function LandingPageContent() {
         );
       }
 
-      // Clip-path wipe + gentle parallax on workflow and preview cards
-      gsap.utils.toArray<HTMLElement>(".seva-wipe-card").forEach((card, idx) => {
+      // Clip-path wipe + gentle parallax on workflow and preview cards with 1.5s visibility fallback
+      const wipeCards = gsap.utils.toArray<HTMLElement>(".seva-wipe-card");
+      wipeCards.forEach((card, idx) => {
         gsap.fromTo(
           card,
-          { clipPath: "inset(16% 0% 0% 0%)", y: 28, opacity: 0 },
+          { clipPath: "inset(12% 0% 0% 0%)", y: 24, opacity: 0 },
           {
             clipPath: "inset(0% 0% 0% 0%)",
             y: 0,
             opacity: 1,
-            duration: 0.7,
-            delay: idx * 0.08,
+            duration: 0.65,
+            delay: idx * 0.06,
             ease: "sevaOut",
             scrollTrigger: {
               trigger: card,
-              start: "top 86%",
+              start: "top 90%",
               once: true
             }
           }
         );
       });
+      const wipeFallback = window.setTimeout(() => {
+        wipeCards.forEach((card) => {
+          gsap.set(card, { clipPath: "inset(0% 0% 0% 0%)", y: 0, opacity: 1 });
+        });
+      }, 1500);
+      return () => window.clearTimeout(wipeFallback);
 
     },
     { scope: pageRef, dependencies: [reducedMotion] }
@@ -440,28 +472,28 @@ function LandingPageContent() {
       ) : null}
 
       <main id="main-content" tabIndex={-1} className="relative z-10 outline-none">
-        {/* 1. HERO STAGE — Pixel-aligned to 04-hero-cursor-sweep.png (light & dark sweeping ribbon + variable-size cursor wordmark) */}
+        {/* 1. HERO STAGE — Full-height sweeping arcs, single subtle wordmark glow, clear tagline & CTAs */}
         <section
           id="hero"
-          className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-[#FAFDFC] px-4 pb-20 pt-20 text-[#0B1719] transition-colors duration-300 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-24"
+          className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-[#FAFDFC] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-20 text-[#0B1719] transition-colors duration-300 dark:bg-[#0B0F10] dark:text-[#F5F7F7] sm:px-8 sm:pb-36 sm:pt-24"
         >
-          {/* Ambient soft aqua top-right & warm peach center washes */}
+          {/* Single soft low-opacity glow directly behind the wordmark (no giant center blob) */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
             style={{
               backgroundImage:
                 theme === "dark"
-                  ? "radial-gradient(640px circle at 88% 12%, rgba(63, 191, 173, 0.2), transparent 58%), radial-gradient(480px circle at 52% 48%, rgba(242, 140, 40, 0.14), transparent 62%)"
-                  : "radial-gradient(680px circle at 90% 8%, rgba(125, 224, 210, 0.42), transparent 56%), radial-gradient(460px circle at 50% 48%, rgba(251, 146, 60, 0.18), transparent 60%), radial-gradient(520px circle at 10% 86%, rgba(63, 191, 173, 0.14), transparent 58%)"
+                  ? "radial-gradient(520px 180px at 50% 44%, rgba(63, 191, 173, 0.16), transparent 72%)"
+                  : "radial-gradient(520px 180px at 50% 44%, rgba(63, 191, 173, 0.18), transparent 72%)"
             }}
           />
 
           <HeroCursorCanvas className="z-[1]" />
 
           <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between">
-            {/* Clean single-line top status bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#284245] dark:text-[#9CA8AA] sm:text-xs sm:tracking-[0.18em]">
+            {/* Clean single-line top status bar (>=12px labels) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#284245] dark:text-[#B8C6C8] sm:tracking-[0.18em]">
               <div className="inline-flex min-w-0 items-center gap-2">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#F28C28] bg-[#F28C28]/20" aria-hidden="true" />
                 <span className="truncate">SevaConnect · Verified NGO Portal</span>
@@ -574,7 +606,7 @@ function LandingPageContent() {
         {/* 2. WHO WE ARE — Overlapping editorial display over the shared community silhouette stage */}
         <section
           id="who-we-are"
-          className="relative flex min-h-[min(100vh,860px)] items-end overflow-hidden border-t border-white/10 px-4 pb-24 pt-72 sm:px-8 sm:pb-28 lg:items-center lg:py-28"
+          className="relative flex min-h-[min(100vh,860px)] items-end overflow-hidden border-t border-white/10 px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-72 sm:px-8 lg:items-center lg:py-[clamp(64px,10vw,120px)]"
         >
           {/* Scrims keep #F5F7F7 legible on mobile (bottom-up) and desktop (left-to-right) without muting the silhouette */}
           <div
@@ -606,7 +638,7 @@ function LandingPageContent() {
                   <span className="h-2 w-2 rounded-full bg-[#3FBFAD]" />
                   <span className="h-2 w-2 rounded-full bg-[#F28C28]" />
                 </span>
-                <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.07em] text-[#E5ECEC] sm:text-sm sm:tracking-[0.1em]">
+                <span className="whitespace-nowrap text-xs font-semibold uppercase tracking-[0.08em] text-[#E5ECEC] sm:text-sm sm:tracking-[0.1em]">
                   SevaConnect · Community Network
                 </span>
               </div>
@@ -641,7 +673,7 @@ function LandingPageContent() {
         {/* 3. NEARBY EVENTS STORY SECTION */}
         <section
           id="nearby-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
+          className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-12">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
@@ -704,7 +736,7 @@ function LandingPageContent() {
                         {drive.title}
                       </h3>
 
-                      <p className="text-sm leading-relaxed text-[#C6D2D4]">{drive.summary}</p>
+                      <p className="text-base leading-relaxed text-[#D2DCDE] sm:text-[15px]">{drive.summary}</p>
                     </div>
 
                     <div className="mt-8 space-y-4 border-t border-white/10 pt-4">
@@ -748,7 +780,7 @@ function LandingPageContent() {
         {/* 3. VOLUNTEERS & FIELD WORKFLOWS SECTION — Morph Target: Group of People */}
         <section
           id="volunteers-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
+          className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-12">
             <div className="max-w-3xl space-y-4">
@@ -783,7 +815,7 @@ function LandingPageContent() {
                         {item.badge}
                       </div>
                       <h3 className="font-display text-2xl font-bold text-[#F5F7F7]">{item.title}</h3>
-                      <p className="text-sm leading-relaxed text-[#C6D2D4]">{item.summary}</p>
+                      <p className="text-base leading-relaxed text-[#D2DCDE] sm:text-[15px]">{item.summary}</p>
                     </div>
 
                     <div className="mt-8 flex items-center gap-2 text-sm font-semibold text-[#3FBFAD]">
@@ -802,29 +834,29 @@ function LandingPageContent() {
         <section
           id="impact-showcase"
           data-dissolve-progress="0.000"
-          className={`relative min-h-[155vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
+          className={`relative min-h-[165vh] ${reducedMotion ? "bg-[#F4F6F6]" : "bg-transparent"}`}
         >
-          <div className="sticky top-16 flex min-h-[calc(100vh-4rem)] flex-col items-center justify-between gap-4 px-4 pb-28 pt-8 sm:gap-5 sm:px-8 sm:pb-32 sm:pt-10">
-            <div className="mx-auto max-w-3xl space-y-2 text-center">
+          <div className="sticky top-16 flex h-[calc(100svh-4rem)] flex-col items-center justify-center gap-4 px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 sm:gap-5 sm:px-8">
+            <div className="mx-auto max-w-3xl space-y-1.5 text-center">
               <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0A5C53] sm:text-sm">
                 Field Impact in Focus
               </div>
-              <h2 className="font-display text-3xl font-extrabold leading-[1.08] tracking-tight text-[#0B0F10] sm:text-5xl">
+              <h2 className="font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-[#0B0F10] sm:text-5xl">
                 From local drives to{" "}
                 <span className="font-serif font-medium italic text-[#0A5C53]">lasting proof</span>
               </h2>
             </div>
 
-            {/* Transparent 3:2 anchor window letting the shared stage paint straight through */}
+            {/* Large centered 3:2 anchor window showing the full NGO photo sharply at 0% */}
             <div
               data-photo-dissolve-anchor=""
-              className="relative flex aspect-[3/2] w-full max-w-[min(92vw,760px)] items-center justify-center sm:max-h-[46vh]"
+              className="relative flex aspect-[3/2] w-full max-w-[min(94vw,880px)] items-center justify-center sm:max-h-[56vh]"
             >
               <img
                 src="/images/ngo-field-impact.jpg"
-                alt="Volunteers collaborating together during a community field drive"
+                alt="Volunteers planting saplings together beside a lake during a community field drive"
                 className={`pointer-events-none h-full w-full rounded-xl object-cover ${
-                  reducedMotion ? "rounded-2xl shadow-2xl" : "scale-[1.012] transition-opacity duration-75"
+                  reducedMotion ? "rounded-2xl shadow-2xl" : "scale-[1.008] transition-opacity duration-100"
                 }`}
                 style={
                   reducedMotion
@@ -835,7 +867,7 @@ function LandingPageContent() {
             </div>
 
             <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
-              <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/90 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
+              <p className="rounded-full border border-[#0B0F10]/10 bg-[#F4F6F6]/95 px-4 py-1.5 text-sm font-semibold text-[#0B0F10] backdrop-blur-sm sm:text-base">
                 18,450+ verified hours · 120+ NGO chapters · 340+ neighborhood drives
               </p>
               <Link
@@ -854,7 +886,7 @@ function LandingPageContent() {
         {/* 5. VERIFIED IMPACT COUNTERS SECTION */}
         <section
           id="impact-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/85 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
+          className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-12">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
@@ -919,7 +951,7 @@ function LandingPageContent() {
         {/* 5. VOICES — DRAGGABLE HORIZONTAL CAROUSEL */}
         <section
           id="voices-section"
-          className="relative border-t border-white/10 bg-[#0B0F10]/90 px-4 py-[clamp(64px,10vw,120px)] sm:px-8"
+          className="relative z-10 border-t border-white/10 bg-[#0B0F10] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] sm:px-8"
         >
           <div className="mx-auto max-w-7xl space-y-10">
             <div className="max-w-3xl space-y-4">

@@ -15,6 +15,7 @@ import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { ToastProvider } from "./components/ui/ToastProvider";
+import { GlobalParticleOverlay } from "./components/landing/GlobalParticleOverlay";
 import { UserRole } from "./types";
 
 const DashboardMotionShell = lazy(() =>
@@ -371,6 +372,7 @@ export function App() {
                 <AppRoutes />
               </AppShell>
               <RouteTransitionOverlay />
+              <GlobalParticleOverlay />
               <Suspense fallback={null}>
                 <ServiceWorkerToast />
               </Suspense>

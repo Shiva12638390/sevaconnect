@@ -5,24 +5,23 @@ import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 
 const MANIFESTO_WORDS = [
   "Every",
-  "civic",
+  "volunteer",
   "hour",
   "deserves",
   "proof",
-  "that",
-  "cannot",
-  "be",
-  "forged:",
-  "100-meter",
-  "geofence",
-  "presence,",
-  "single-use",
+  "you",
+  "can",
+  "trust:",
+  "nearby",
+  "arrival",
+  "check-in,",
+  "one-time",
   "QR",
-  "tokens,",
+  "passes,",
   "and",
-  "IST-locked",
+  "accurate",
   "shift",
-  "ledgers."
+  "records."
 ];
 
 export function ScrollExpandPortal() {
@@ -173,16 +172,16 @@ export function ScrollExpandPortal() {
 
   return (
     <section
-      id="live-portal"
+      id="how-it-works"
       ref={sectionRef}
-      className="relative z-10 border-t border-border/70 bg-[#F3EFE6] px-4 py-[clamp(64px,10vw,120px)] text-[#121c1e] dark:bg-[#071316] dark:text-slate-100 sm:px-8"
+      className="relative z-10 border-t border-border/70 bg-[#F3EFE6] px-4 pb-[calc(104px+env(safe-area-inset-bottom))] pt-[clamp(64px,10vw,120px)] text-[#121c1e] dark:bg-[#071316] dark:text-slate-100 sm:px-8"
     >
       <div className="mx-auto max-w-6xl space-y-10 sm:space-y-14">
         {/* Word-by-word scrubbed manifesto clearly separated above the expanding card */}
         <div className="echo-manifesto-wrap relative z-10 mx-auto max-w-4xl space-y-4">
-          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-teal-800 dark:text-teal-300">
-            <span className="h-2 w-2 rounded-full bg-orange-500" />
-            <span>Field Architecture Protocol</span>
+          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-teal-900 dark:text-teal-300">
+            <span className="h-2 w-2 rounded-full bg-orange-600" />
+            <span>HOW IT WORKS</span>
           </div>
           <p className="font-display text-2xl font-bold leading-[1.24] tracking-tight sm:text-4xl lg:text-[2.65rem]">
             {MANIFESTO_WORDS.map((word, idx) => (
@@ -193,11 +192,11 @@ export function ScrollExpandPortal() {
           </p>
         </div>
 
-        {/* Non-overlapping expanding protocol stage */}
+        {/* Non-overlapping expanding summary card */}
         <div className="portal-pin-stage relative z-10 mt-6 sm:mt-10">
           <div
             ref={frameRef}
-            data-cursor="Expand"
+            data-cursor="View"
             className="relative mx-auto w-full max-w-6xl overflow-hidden rounded-[2rem] border border-teal-900/15 bg-[#061317] p-6 text-white shadow-2xl dark:border-teal-400/20 sm:p-10"
           >
             <div aria-hidden="true" className="portal-ambient-scale pointer-events-none absolute inset-0">
@@ -207,15 +206,15 @@ export function ScrollExpandPortal() {
 
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
               <div>
-                <p className="font-mono text-xs uppercase tracking-[0.22em] text-teal-300">
-                  Verification Protocol · Three-Step Safeguard
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-teal-200">
+                  HOW WE VERIFY EVERY SHIFT
                 </p>
-                <h2 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">
-                  From Arrival Radius to Audited Impact PDF
+                <h2 className="mt-2 font-display text-2xl font-bold leading-[1.2] tracking-tight sm:text-3xl">
+                  From Arrival Radius to Verified PDF Certificate
                 </h2>
               </div>
-              <span className="rounded-full border border-orange-400/40 bg-orange-500/15 px-3.5 py-1.5 font-mono text-xs text-orange-200">
-                100% IST Window-Locked
+              <span className="rounded-full border border-orange-400/40 bg-orange-500/15 px-3.5 py-1.5 font-mono text-xs text-orange-100">
+                Indian Standard Time
               </span>
             </div>
 
@@ -228,17 +227,17 @@ export function ScrollExpandPortal() {
               >
                 <div className="flex items-center justify-between">
                   <span
-                    className={`inline-flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/20 text-teal-300 transition-transform duration-700 ease-out ${
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/20 text-teal-200 transition-transform duration-700 ease-out ${
                       cardsRevealed ? "scale-100" : "scale-110"
                     }`}
                   >
                     <Navigation className="h-5 w-5" />
                   </span>
-                  <span className="font-mono text-xs text-slate-400">STEP A</span>
+                  <span className="font-mono text-xs text-slate-300">STEP 1</span>
                 </div>
-                <h3 className="mt-4 font-display text-lg font-bold text-white">100m Geofence Probe</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  Haversine distance verification confirms venue proximity on entry and logs accurate arrival metadata with manual NGO override safety.
+                <h3 className="mt-4 font-display text-xl font-bold text-white">Location Check-In</h3>
+                <p className="mt-2 text-base leading-relaxed text-slate-200 sm:text-[15px]">
+                  Distance checks confirm arrival near the venue and record attendance safely, with coordinator override when needed.
                 </p>
                 <div className="mt-4 h-1 overflow-hidden rounded-full bg-white/10">
                   <div
@@ -263,11 +262,11 @@ export function ScrollExpandPortal() {
                   >
                     <QrCode className="h-5 w-5" />
                   </span>
-                  <span className="font-mono text-xs text-slate-400">STEP B</span>
+                  <span className="font-mono text-xs text-slate-300">STEP 2</span>
                 </div>
-                <h3 className="mt-4 font-display text-lg font-bold text-white">Signed Single-Use QR</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  Works via live rear-camera scanner or uploaded PNG/JPG screenshot, tying every handshake strictly to one shift window and user.
+                <h3 className="mt-4 font-display text-xl font-bold text-white">One-Time QR Check-In</h3>
+                <p className="mt-2 text-base leading-relaxed text-slate-200 sm:text-[15px]">
+                  Scan with your rear camera or upload a saved PNG/JPG pass screenshot. Every pass works once for your assigned shift.
                 </p>
                 <div className="mt-4 h-1 overflow-hidden rounded-full bg-white/10">
                   <div
@@ -292,11 +291,11 @@ export function ScrollExpandPortal() {
                   >
                     <Clock className="h-5 w-5" />
                   </span>
-                  <span className="font-mono text-xs text-slate-400">STEP C</span>
+                  <span className="font-mono text-xs text-slate-300">STEP 3</span>
                 </div>
-                <h3 className="mt-4 font-display text-lg font-bold text-white">Window-Capped Hours</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  No double counts or negative diffs: auto-checkout cron closes shifts at IST end and exports Noto Sans / Kannada / Devanagari reports.
+                <h3 className="mt-4 font-display text-xl font-bold text-white">Accurate Verified Hours</h3>
+                <p className="mt-2 text-base leading-relaxed text-slate-200 sm:text-[15px]">
+                  No double counting: shifts close automatically at end time and export crisp multilingual PDF certificates.
                 </p>
                 <div className="mt-4 h-1 overflow-hidden rounded-full bg-white/10">
                   <div
@@ -308,11 +307,11 @@ export function ScrollExpandPortal() {
               </div>
             </div>
 
-            {/* DrawSVG telemetry spine across the 3 protocol stages */}
+            {/* Progress line across the 3 verification steps */}
             <div className="relative z-10 mt-8 hidden items-center gap-3 rounded-xl border border-white/10 bg-black/30 px-4 py-3 md:flex">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-teal-400" />
-              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-300">
-                Telemetry Pipeline
+              <ShieldCheck className="h-4 w-4 shrink-0 text-teal-300" />
+              <span className="font-mono text-xs uppercase tracking-[0.18em] text-slate-200">
+                SHIFT RECORD
               </span>
               <svg viewBox="0 0 600 28" className="h-7 flex-1 overflow-visible" aria-hidden="true">
                 <path
@@ -331,7 +330,7 @@ export function ScrollExpandPortal() {
                 />
                 <circle className="portal-signal-dot" cx="8" cy="14" r="5" fill="#f97316" />
               </svg>
-              <span className="font-mono text-[11px] text-teal-300">Audit Verified</span>
+              <span className="font-mono text-xs text-teal-200">Verified</span>
             </div>
           </div>
         </div>
